@@ -1052,6 +1052,12 @@ input:focus-visible + .check-box {
   color: var(--error-text);
 }
 
+.alert--warn {
+  background: rgba(201, 156, 76, 0.14);
+  border: 1px solid rgba(230, 194, 122, 0.55);
+  color: #f3dfb3;
+}
+
 /* ---------- Buttons ---------- */
 .btn-brass {
   position: relative;

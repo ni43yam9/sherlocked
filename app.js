@@ -105,8 +105,14 @@
   async function fetchQuestions(teamId) {
     if (isHttp()) {
       try {
-        const qs = teamId ? "?teamId=" + encodeURIComponent(teamId) : "";
-        const res = await fetch("/api/questions" + qs, { cache: "no-store" });
+        const params = new URLSearchParams();
+        if (teamId) params.set("teamId", teamId);
+        // Used by the server ONLY when Redis is not configured yet (memory mode)
+        const local = readLocalEventState();
+        if (local && local.started && local.startedAt) {
+          params.set("startedAt", local.startedAt);
+        }
+        const res = await fetch("/api/questions?" + params.toString(), { cache: "no-store" });
         if (res.ok) return await res.json();
       } catch {
         // fall through
@@ -115,6 +121,7 @@
     const local = readLocalEventState();
     return {
       started: Boolean(local && local.started),
+      storageMode: "memory",
       elapsedSeconds: 0,
       total: 0,
       questions: [],
@@ -142,6 +149,7 @@
     if (!isHttp() || !team || !team.teamId) {
       throw new Error("Server not connected. Run python server.py to submit answers.");
     }
+    const local = readLocalEventState();
     const res = await fetch("/api/team/answer", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -150,6 +158,7 @@
         name: team.name,
         questionIndex: questionIndex,
         answer: answer,
+        startedAt: local && local.started && local.startedAt ? local.startedAt : "",
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -714,6 +723,7 @@
     const stopBtn = document.getElementById("adminStopBtn");
     const clearDemoBtn = document.getElementById("clearDemoBtn");
     const actionError = document.getElementById("adminActionError");
+    const storageBanner = document.getElementById("storageModeBanner");
 
     const statTeams = document.getElementById("statTeams");
     const statAgreed = document.getElementById("statAgreed");
@@ -726,6 +736,7 @@
     let adminKey = "";
     let pollTimer = null;
     let questionsBuilt = false;
+    let currentStorageMode = "";
 
     function showLoginError(msg) {
       if (loginError) {
@@ -777,8 +788,31 @@
     }
 
     function renderDashboard(data) {
-      const state = data.state || {};
+      if (data.storageMode) currentStorageMode = data.storageMode;
+      if (storageBanner) {
+        if (currentStorageMode === "memory") {
+          storageBanner.textContent =
+            "Temporary memory mode on Vercel: Start Event works across tabs in this browser immediately. Connect Upstash Redis in Vercel Storage for live sync across all teams' phones.";
+          storageBanner.classList.add("is-visible");
+        } else {
+          storageBanner.textContent = "";
+          storageBanner.classList.remove("is-visible");
+        }
+      }
+
+      let state = data.state || {};
+      // In temporary memory mode on Vercel, avoid another cold container overwriting local state
+      if (currentStorageMode === "memory") {
+        const local = readLocalEventState();
+        if (local && local.updatedAt && (!state.updatedAt || local.updatedAt > state.updatedAt)) {
+          state = local;
+        }
+      }
       const live = Boolean(state.started);
+      const elapsedSec =
+        live && state.startedAt
+          ? Math.max(0, Math.floor((Date.now() - new Date(state.startedAt).getTime()) / 1000))
+          : 0;
       const stats = data.stats || {};
       const teams = data.teams || [];
       const leaderboard = data.leaderboard || [];
@@ -791,7 +825,7 @@
       if (statusTime) {
         statusTime.textContent =
           live && state.startedAt
-            ? "Questions unlocked since " + fmtTime(state.startedAt) + " (" + Math.floor(state.elapsedSeconds || 0) + "s elapsed)"
+            ? "Questions unlocked since " + fmtTime(state.startedAt) + " (" + elapsedSec + "s elapsed)"
             : 'Teams currently see "EVENT STARTS SHORTLY".';
       }
       if (startBtn) startBtn.disabled = live;
@@ -964,11 +998,18 @@
     if (startBtn) {
       startBtn.addEventListener("click", async function () {
         clearActionError();
+        startBtn.disabled = true;
         try {
-          const state = await adminApi("/api/admin/start", "POST", adminKey);
-          writeLocalEventState(state);
-          await refreshDashboard();
+          const resp = await adminApi("/api/admin/start", "POST", adminKey);
+          const nextState = resp && resp.state ? resp.state : resp;
+          if (nextState) writeLocalEventState(nextState);
+          if (resp && resp.questions) {
+            renderDashboard(resp);
+          } else {
+            await refreshDashboard();
+          }
         } catch (err) {
+          startBtn.disabled = false;
           showActionError(err.message || "Could not start event.");
         }
       });
@@ -977,11 +1018,18 @@
     if (stopBtn) {
       stopBtn.addEventListener("click", async function () {
         clearActionError();
+        stopBtn.disabled = true;
         try {
-          const state = await adminApi("/api/admin/stop", "POST", adminKey);
-          writeLocalEventState(state);
-          await refreshDashboard();
+          const resp = await adminApi("/api/admin/stop", "POST", adminKey);
+          const nextState = resp && resp.state ? resp.state : resp;
+          if (nextState) writeLocalEventState(nextState);
+          if (resp && resp.questions) {
+            renderDashboard(resp);
+          } else {
+            await refreshDashboard();
+          }
         } catch (err) {
+          stopBtn.disabled = false;
           showActionError(err.message || "Could not reset event.");
         }
       });

@@ -23,5 +23,5 @@ module.exports = async function handler(req, res) {
     updatedAt: ts,
   };
   await saveStore(store);
-  return res.status(200).json(buildDashboard(store).state);
+  return res.status(200).json(buildDashboard(store));
 };

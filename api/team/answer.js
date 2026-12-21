@@ -1,5 +1,6 @@
 const {
   QUESTIONS,
+  HAS_REDIS,
   loadStore,
   saveStore,
   getElapsedSeconds,
@@ -19,6 +20,7 @@ module.exports = async function handler(req, res) {
   const name = String(data.name || "").trim();
   const qIndex = data.questionIndex;
   const answer = String(data.answer || "").trim().toLowerCase();
+  const fallbackStartedAt = String(data.startedAt || "").trim();
 
   if (!teamId || !Number.isInteger(qIndex) || qIndex < 0 || qIndex >= QUESTIONS.length) {
     return res.status(400).json({ error: "Invalid submission." });
@@ -27,11 +29,20 @@ module.exports = async function handler(req, res) {
   const q = QUESTIONS[qIndex];
   const store = await loadStore();
 
-  if (!store.state.started) {
+  let started = Boolean(store.state.started);
+  let elapsed = getElapsedSeconds(store.state);
+  if (!HAS_REDIS && !started && fallbackStartedAt) {
+    const t = new Date(fallbackStartedAt).getTime();
+    if (Number.isFinite(t) && t > 0) {
+      started = true;
+      elapsed = Math.max(0, (Date.now() - t) / 1000);
+    }
+  }
+
+  if (!started) {
     return res.status(403).json({ error: "The event has not started yet." });
   }
 
-  const elapsed = getElapsedSeconds(store.state);
   if (elapsed < q.unlockAfterSeconds) {
     const remaining = Math.max(1, Math.ceil(q.unlockAfterSeconds - elapsed));
     return res.status(403).json({
