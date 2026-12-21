@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sherlocked — Admin Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Courier+Prime:wght@400;700&family=Lora:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="scene-bg scene-bg--study" aria-hidden="true"></div>
+  <div class="scene-vignette scene-vignette--ghostly" aria-hidden="true"></div>
+  <div class="ghost-mist" aria-hidden="true"></div>
+  <canvas class="fog-canvas" id="fogCanvas" aria-hidden="true"></canvas>
+
+  <!-- Step 1: Admin Passcode Login -->
+  <main class="page-shell page-shell--login" id="adminLoginShell">
+    <section class="dossier dossier--login ledger-card" id="adminLoginCard" aria-labelledby="adminLoginTitle">
+      <span class="corner corner--tl" aria-hidden="true"></span>
+      <span class="corner corner--tr" aria-hidden="true"></span>
+      <span class="corner corner--bl" aria-hidden="true"></span>
+      <span class="corner corner--br" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--top" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--bot" aria-hidden="true"></span>
+      <span class="ledger-clasp" aria-hidden="true"></span>
+
+      <header class="crest-wrap crest-wrap--logo">
+        <img class="brand-logo" src="assets/sherlocked-logo.png" alt="Sherlocked" />
+        <h1 class="title-section" id="adminLoginTitle">Admin Login</h1>
+        <p class="subtitle">Enter the organizer passcode to unlock the control room.</p>
+      </header>
+
+      <div class="divider" aria-hidden="true">
+        <span class="divider__diamond"></span>
+      </div>
+
+      <form class="form-stack" id="adminLoginForm" novalidate>
+        <div class="field">
+          <label class="field__label" for="adminPasscode">
+            <span>Admin Passcode</span>
+          </label>
+          <div class="field__control">
+            <svg class="field__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <input
+              class="input input--password"
+              id="adminPasscode"
+              type="password"
+              placeholder="Enter admin passcode"
+              autocomplete="off"
+              required
+            />
+          </div>
+        </div>
+
+        <div class="alert alert--error" id="adminLoginError" role="alert" aria-live="polite"></div>
+
+        <button class="btn-brass btn-brass--hero" id="adminLoginBtn" type="submit">
+          <span>Unlock Admin Dashboard</span>
+        </button>
+      </form>
+    </section>
+
+    <footer class="page-footer">
+      Robotics Club &bull; Sherlocked Admin Console
+    </footer>
+  </main>
+
+  <!-- Step 2: Admin Dashboard (revealed after passcode login) -->
+  <main class="page-shell page-shell--top" id="adminDashboardShell" hidden>
+    <header class="top-bar admin-topbar">
+      <a class="brand-inline" href="index.html" aria-label="Sherlocked Home">
+        <img class="brand-inline__logo" src="assets/sherlocked-logo.png" alt="Sherlocked" />
+      </a>
+      <div class="detective-chip">
+        <span class="detective-chip__badge">
+          <span class="detective-chip__dot" aria-hidden="true"></span>
+          <span>Admin Console</span>
+        </span>
+        <button class="link-subtle" id="adminLogoutBtn" type="button">Log Out</button>
+      </div>
+    </header>
+
+    <article class="dossier dossier--rules ledger-card admin-dashboard" aria-label="Admin Dashboard">
+      <span class="corner corner--tl" aria-hidden="true"></span>
+      <span class="corner corner--tr" aria-hidden="true"></span>
+      <span class="corner corner--bl" aria-hidden="true"></span>
+      <span class="corner corner--br" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--top" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--bot" aria-hidden="true"></span>
+      <span class="ledger-clasp" aria-hidden="true"></span>
+
+      <!-- Dashboard Header & Stats -->
+      <div class="dossier-header">
+        <div>
+          <p class="eyebrow">221B Control Room &bull; Live Organizer Panel</p>
+          <h1 class="title-section">Sherlocked Dashboard</h1>
+        </div>
+        <div class="admin-status-pill" id="adminStatusPill">
+          <span class="admin-status-pill__dot" aria-hidden="true"></span>
+          <span id="adminStatusLabel">WAITING</span>
+        </div>
+      </div>
+
+      <div class="admin-stats">
+        <div class="meta-card">
+          <span class="meta-card__k">Registered Teams</span>
+          <span class="meta-card__v" id="statTeams">0</span>
+        </div>
+        <div class="meta-card">
+          <span class="meta-card__k">Agreed to Rules</span>
+          <span class="meta-card__v" id="statAgreed">0</span>
+        </div>
+        <div class="meta-card">
+          <span class="meta-card__k">Completed Clues</span>
+          <span class="meta-card__v" id="statCompleted">0</span>
+        </div>
+        <div class="meta-card">
+          <span class="meta-card__k">Active Questions</span>
+          <span class="meta-card__v" id="statQuestions">3</span>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="admin-tabs" role="tablist" aria-label="Admin sections">
+        <button class="admin-tab is-active" type="button" role="tab" aria-selected="true" data-admin-tab="control">
+          Start Event
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="leaderboard">
+          Leaderboard
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="teams">
+          Teams
+        </button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="questions">
+          Questions
+        </button>
+      </nav>
+
+      <div class="alert alert--error" id="adminActionError" role="alert" aria-live="polite" style="margin-bottom: 1rem;"></div>
+
+      <!-- Section 1: Start / Stop Event -->
+      <section class="admin-panel" id="tab-control" role="tabpanel">
+        <div class="admin-status-box" id="adminStatusBox">
+          <span class="admin-status-label">CURRENT EVENT STATUS</span>
+          <div class="admin-status-value" id="adminStatusValue">WAITING (NOT STARTED)</div>
+          <span class="admin-status-time" id="adminStatusTime">Teams currently see &ldquo;EVENT STARTS SHORTLY&rdquo;.</span>
+        </div>
+
+        <div class="admin-control-grid">
+          <button class="btn-brass btn-brass--hero" id="adminStartBtn" type="button">
+            <span>Start Event Now</span>
+          </button>
+          <button class="btn-ghost" id="adminStopBtn" type="button">
+            <span>Reset to Waiting</span>
+          </button>
+        </div>
+
+        <div class="admin-links">
+          <a class="link-subtle" href="index.html" target="_blank" rel="noopener">Open Team Login &#8599;</a>
+          <a class="link-subtle" href="rules.html" target="_blank" rel="noopener">Open Rules Page &#8599;</a>
+          <a class="link-subtle" href="case.html" target="_blank" rel="noopener">Open Waiting Screen &#8599;</a>
+        </div>
+      </section>
+
+      <!-- Section 2: Leaderboard -->
+      <section class="admin-panel" id="tab-leaderboard" role="tabpanel" hidden>
+        <div class="admin-panel-head">
+          <h2 class="rules-section__title" style="margin: 0; border: 0; padding: 0;">Live Leaderboard</h2>
+          <button class="link-subtle" id="clearDemoBtn" type="button">Clear Sample Data</button>
+        </div>
+        <div class="table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Team Name</th>
+                <th>Team ID</th>
+                <th>Score</th>
+                <th>Answered</th>
+                <th>Last Submit</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboardBody">
+              <tr><td colspan="6" class="table-empty">Loading leaderboard...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Section 3: Registered Teams -->
+      <section class="admin-panel" id="tab-teams" role="tabpanel" hidden>
+        <div class="admin-panel-head">
+          <h2 class="rules-section__title" style="margin: 0; border: 0; padding: 0;">Registered Teams</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Team Name</th>
+                <th>Team ID</th>
+                <th>Rules Agreed</th>
+                <th>Progress</th>
+              </tr>
+            </thead>
+            <tbody id="teamsBody">
+              <tr><td colspan="4" class="table-empty">Loading teams...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Section 4: Questions Preview -->
+      <section class="admin-panel" id="tab-questions" role="tabpanel" hidden>
+        <div class="admin-panel-head">
+          <h2 class="rules-section__title" style="margin: 0; border: 0; padding: 0;">Active Questions</h2>
+        </div>
+        <ol class="rules-list" id="adminQuestionsList"></ol>
+      </section>
+    </article>
+
+    <footer class="page-footer">
+      Robotics Club &bull; Sherlocked Admin Console
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

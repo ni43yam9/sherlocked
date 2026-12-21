@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sherlocked — Investigation Lobby | 221B Baker Street</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Courier+Prime:wght@400;700&family=Lora:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="scene-bg scene-bg--study" aria-hidden="true"></div>
+  <div class="scene-vignette scene-vignette--ghostly" aria-hidden="true"></div>
+  <div class="ghost-mist" aria-hidden="true"></div>
+  <canvas class="fog-canvas" id="fogCanvas" aria-hidden="true"></canvas>
+
+  <main class="page-shell">
+    <!-- View 1: Waiting Lobby (shown until Admin starts the event) -->
+    <section class="dossier dossier--case ledger-card" id="waitingView" aria-labelledby="waitingTitle">
+      <span class="corner corner--tl" aria-hidden="true"></span>
+      <span class="corner corner--tr" aria-hidden="true"></span>
+      <span class="corner corner--bl" aria-hidden="true"></span>
+      <span class="corner corner--br" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--top" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--bot" aria-hidden="true"></span>
+      <span class="ledger-clasp" aria-hidden="true"></span>
+
+      <div class="hourglass-badge" aria-hidden="true">
+        <span class="hourglass-ring" aria-hidden="true"></span>
+        <svg class="hourglass-svg" viewBox="0 0 48 48" fill="none">
+          <defs>
+            <clipPath id="hgTopClip">
+              <path d="M16 11h16v3.5c0 4.2-3.4 7.6-8 9.2-4.6-1.6-8-5-8-9.2V11z" />
+            </clipPath>
+            <clipPath id="hgBotClip">
+              <path d="M16 37h16v-3.5c0-4.2-3.4-7.6-8-9.2-4.6 1.6-8 5-8 9.2V37z" />
+            </clipPath>
+          </defs>
+          <rect class="hg-sand-top" x="15" y="12" width="18" height="12" fill="#e6c27a" clip-path="url(#hgTopClip)" />
+          <line class="hg-stream" x1="24" y1="23.5" x2="24" y2="36" stroke="#f0d491" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2.2 2.4" />
+          <path class="hg-sand-bot" d="M15 37 Q24 28 33 37 Z" fill="#d9b061" clip-path="url(#hgBotClip)" />
+          <path d="M13 9h22M13 39h22" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+          <path d="M15.5 9v5.2c0 4.5 3.6 8.2 8.5 9.8-4.9 1.6-8.5 5.3-8.5 9.8V39M32.5 9v5.2c0 4.5-3.6 8.2-8.5 9.8 4.9 1.6 8.5 5.3 8.5 9.8V39" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M18.2 13c.2 2.5 1.1 4.4 2.8 5.8" stroke="rgba(255,244,214,0.45)" stroke-width="1.1" stroke-linecap="round" />
+        </svg>
+      </div>
+
+      <p class="eyebrow">Standing By &bull; 221B Baker Street</p>
+      <h1 class="title-display" id="waitingTitle">EVENT STARTS SHORTLY</h1>
+    </section>
+
+    <!-- View 2: Timed Image-Based Question View -->
+    <section class="dossier dossier--question ledger-card" id="questionView" hidden aria-labelledby="questionHeading">
+      <span class="corner corner--tl" aria-hidden="true"></span>
+      <span class="corner corner--tr" aria-hidden="true"></span>
+      <span class="corner corner--bl" aria-hidden="true"></span>
+      <span class="corner corner--br" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--top" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--bot" aria-hidden="true"></span>
+      <span class="ledger-clasp" aria-hidden="true"></span>
+
+      <!-- Clue Pills (previous unlocked, future locked with countdown) -->
+      <nav class="clue-tabs" id="clueTabs" aria-label="Question selector"></nav>
+
+      <div class="question-meta">
+        <span class="eyebrow" id="questionCounter">Question 1 of 3</span>
+        <span class="evidence-stamp" id="evidenceStamp" aria-hidden="true">THE CLUE &bull; LIVE</span>
+      </div>
+
+      <h1 class="title-section question-title" id="questionHeading">Loading Clue...</h1>
+
+      <!-- Clue Image Frame (click to zoom) -->
+      <div class="clue-image-frame" id="clueImageFrame">
+        <img class="clue-image" id="questionImage" src="" alt="Clue image" />
+        <button class="clue-zoom-btn" id="clueZoomBtn" type="button" aria-label="Zoom clue image">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            <line x1="11" y1="8" x2="11" y2="14" />
+            <line x1="8" y1="11" x2="14" y2="11" />
+          </svg>
+          <span>Zoom</span>
+        </button>
+      </div>
+
+      <!-- Answer Input Box (below the image) -->
+      <form class="answer-bar" id="answerForm" novalidate>
+        <div class="field__control answer-bar__input">
+          <svg class="field__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+          </svg>
+          <input
+            class="input"
+            id="answerInput"
+            name="answer"
+            type="text"
+            placeholder="Enter the correct answer"
+            autocomplete="off"
+            required
+          />
+        </div>
+        <button class="btn-brass btn-brass--hero answer-bar__btn" id="submitAnswerBtn" type="submit">
+          <span>Submit Answer</span>
+        </button>
+      </form>
+
+      <div class="alert" id="answerFeedback" role="status" aria-live="polite"></div>
+
+      <!-- Previous / Time-Locked Next Navigation -->
+      <div class="clue-nav">
+        <button class="btn-ghost clue-nav__btn" id="prevClueBtn" type="button">
+          <span>&larr; Previous</span>
+        </button>
+
+        <div class="clue-nav__next-wrap" id="nextClueWrap">
+          <button class="btn-brass btn-brass--hero clue-nav__btn" id="nextClueBtn" type="button" disabled>
+            <span>Next Clue &rarr;</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <footer class="page-footer">
+      Robotics Club &bull; Sherlocked Mystery Event
+    </footer>
+  </main>
+
+  <!-- Fullscreen Image Zoom Lightbox -->
+  <div class="lightbox" id="clueLightbox" hidden role="dialog" aria-modal="true" aria-label="Zoomed clue image">
+    <button class="lightbox__close" id="lightboxCloseBtn" type="button" aria-label="Close zoomed image">&times;</button>
+    <img class="lightbox__img" id="lightboxImg" src="" alt="Zoomed clue" />
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

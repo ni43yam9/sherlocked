@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sherlocked — Rules &amp; Instructions | 221B Baker Street</title>
+  <meta name="description" content="Read and agree to the official Sherlocked investigation rules and instructions before proceeding." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Courier+Prime:wght@400;700&family=Lora:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="scene-bg scene-bg--study" aria-hidden="true"></div>
+  <div class="scene-vignette scene-vignette--ghostly" aria-hidden="true"></div>
+  <div class="ghost-mist" aria-hidden="true"></div>
+  <canvas class="fog-canvas" id="fogCanvas" aria-hidden="true"></canvas>
+
+  <main class="page-shell page-shell--top">
+    <!-- Top Identity Bar -->
+    <header class="top-bar">
+      <a class="brand-inline" href="index.html" aria-label="Sherlocked Home">
+        <img class="brand-inline__logo" src="assets/sherlocked-logo.png" alt="Sherlocked" />
+      </a>
+
+      <div class="detective-chip">
+        <span class="detective-chip__badge">
+          <span class="detective-chip__dot" aria-hidden="true"></span>
+          <span>Team: <strong id="detectiveDisplay">Guest Team</strong></span>
+        </span>
+        <button class="link-subtle" id="signOutBtn" type="button">Sign Out</button>
+      </div>
+    </header>
+
+    <!-- Rules & Instructions Dossier -->
+    <article class="dossier dossier--rules ledger-card" aria-labelledby="rulesTitle">
+      <span class="corner corner--tl" aria-hidden="true"></span>
+      <span class="corner corner--tr" aria-hidden="true"></span>
+      <span class="corner corner--bl" aria-hidden="true"></span>
+      <span class="corner corner--br" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--top" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--bot" aria-hidden="true"></span>
+      <span class="ledger-clasp" aria-hidden="true"></span>
+
+      <header class="dossier-header">
+        <div>
+          <p class="eyebrow">Case File 221B &bull; Dummy Rules (Replace Later)</p>
+          <h1 class="title-section" id="rulesTitle">Rules &amp; Instructions</h1>
+          <p class="subtitle">Please read all 12 points carefully before agreeing and proceeding.</p>
+        </div>
+        <div class="case-stamp" aria-hidden="true">Confidential &bull; Read First</div>
+      </header>
+
+      <div class="divider" aria-hidden="true">
+        <span class="divider__diamond"></span>
+      </div>
+
+      <!-- Simple 12-Point Dummy Rules List -->
+      <section class="rules-section" aria-label="List of 12 rules and instructions">
+        <ol class="rules-list">
+          <li class="rule-item">
+            <span class="rule-num">01</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 1:</strong> Placeholder rule text — replace with your team registration and entry requirement.
+            </div>
+          </li>
+          <li class="rule-item">
+            <span class="rule-num">02</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 2:</strong> Placeholder rule text — every team must log in using their assigned Team Name and Team ID.
+            </div>
+          </li>
+          <li class="rule-item">
+            <span class="rule-num">03</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 3:</strong> Placeholder rule text — sharing clues, answers, or hints with other teams is not allowed.
+            </div>
+          </li>
+          <li class="rule-item">
+            <span class="rule-num">04</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 4:</strong> Placeholder rule text — read each clue and instruction carefully before submitting your response.
+            </div>
+          </li>
+          <li class="rule-item">
+            <span class="rule-num">05</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 5:</strong> Placeholder rule text — stages must be completed sequentially in the given order.
+            </div>
+          </li>
+          <li class="rule-item">
+            <span class="rule-num">06</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 6:</strong> Placeholder rule text — follow the time limit announced by the event coordinators for each round.
+            </div>
+          </li>
+          <li class="rule-item">
+            <span class="rule-num">07</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 7:</strong> Placeholder rule text — do not use unauthorized external tools, scripts, or unfair means.
+            </div>
+          </li>
+          <li class="rule-item">
+            <span class="rule-num">08</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 8:</strong> Placeholder rule text — handle all physical props, QR codes, and venue materials with care.
+            </div>
+          </li>
+          <li class="rule-item">
+            <span class="rule-num">09</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 9:</strong> Placeholder rule text — do not refresh excessively or tamper with the event web portal.
+            </div>
+          </li>
+          <li class="rule-item">
+            <span class="rule-num">10</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 10:</strong> Placeholder rule text — tie-breakers will be decided based on accuracy and earliest completion time.
+            </div>
+          </li>
+          <li class="rule-item">
+            <span class="rule-num">11</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 11:</strong> Placeholder rule text — any misconduct or rule violation may result in immediate disqualification.
+            </div>
+          </li>
+          <li class="rule-item">
+            <span class="rule-num">12</span>
+            <div class="rule-text">
+              <strong>Dummy Rule 12:</strong> Placeholder rule text — the decision of the Robotics Club coordinators is final and binding.
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <!-- Mandatory Agreement Gate -->
+      <section class="agreement-panel" id="agreementPanel" aria-label="Rules agreement">
+        <label class="agreement-check" for="agreeCheckbox">
+          <input type="checkbox" id="agreeCheckbox" />
+          <span class="check-box" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          </span>
+          <span class="agreement-label">
+            <strong>I agreed</strong>
+            <span>I have carefully read, understood, and agreed to abide by all the rules and instructions stated above.</span>
+          </span>
+        </label>
+
+        <div class="agreement-actions">
+          <a class="btn-ghost" href="index.html">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="19" y1="12" x2="5" y2="12" />
+              <polyline points="12 19 5 12 12 5" />
+            </svg>
+            <span>Back to Login</span>
+          </a>
+
+          <div class="btn-wrapper btn-wrapper--locked" id="nextBtnWrapper">
+            <button
+              class="btn-brass"
+              id="nextBtn"
+              type="button"
+              disabled
+              aria-disabled="true"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <span>Next</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </article>
+
+    <footer class="page-footer">
+      Robotics Club &bull; Sherlocked Mystery Event
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

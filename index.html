@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sherlocked — Detective Login | 221B Baker Street</title>
+  <meta name="description" content="Enter the Sherlocked mystery dossier. Login with your detective credentials to access the case rules and instructions." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Courier+Prime:wght@400;700&family=Lora:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="page-login">
+  <div class="scene-bg scene-bg--study" aria-hidden="true"></div>
+  <div class="scene-vignette scene-vignette--ghostly" aria-hidden="true"></div>
+  <div class="ghost-mist" aria-hidden="true"></div>
+  <canvas class="fog-canvas" id="fogCanvas" aria-hidden="true"></canvas>
+
+  <main class="page-shell page-shell--login">
+    <!-- Dark Bound Case Ledger Card -->
+    <section class="dossier dossier--login ledger-card" id="loginCard" aria-labelledby="loginTitle">
+      <span class="corner corner--tl" aria-hidden="true"></span>
+      <span class="corner corner--tr" aria-hidden="true"></span>
+      <span class="corner corner--bl" aria-hidden="true"></span>
+      <span class="corner corner--br" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--top" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--bot" aria-hidden="true"></span>
+      <span class="ledger-clasp" aria-hidden="true"></span>
+
+      <header class="crest-wrap crest-wrap--logo">
+        <h1 class="sr-only" id="loginTitle">SHERLOCKED</h1>
+        <img
+          class="brand-logo"
+          src="assets/sherlocked-logo.png"
+          alt="Sherlocked logo"
+        />
+        <p class="subtitle">“The game is afoot. Present your credentials to enter.”</p>
+      </header>
+
+      <div class="divider" aria-hidden="true">
+        <span class="divider__diamond"></span>
+      </div>
+
+      <form class="form-stack" id="loginForm" novalidate>
+        <div class="field">
+          <label class="field__label" for="teamName">
+            <span>Team Name</span>
+          </label>
+          <div class="field__control">
+            <svg class="field__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+            <input
+              class="input"
+              id="teamName"
+              name="teamName"
+              type="text"
+              placeholder="Enter your team name"
+              autocomplete="organization"
+              required
+            />
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field__label" for="teamId">
+            <span>Team ID</span>
+          </label>
+          <div class="field__control">
+            <svg class="field__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <circle cx="9" cy="11" r="2" />
+              <line x1="13.5" y1="9.5" x2="18" y2="9.5" />
+              <line x1="13.5" y1="13.5" x2="18" y2="13.5" />
+            </svg>
+            <input
+              class="input"
+              id="teamId"
+              name="teamId"
+              type="text"
+              placeholder="Enter your team ID"
+              autocomplete="off"
+              required
+            />
+          </div>
+        </div>
+
+        <div class="alert alert--error" id="loginError" role="alert" aria-live="polite"></div>
+
+        <button class="btn-brass btn-brass--hero" id="loginBtn" type="submit">
+          <span>Enter the World of Adventure of Sherlocked Homes</span>
+        </button>
+      </form>
+    </section>
+
+    <footer class="page-footer">
+      Robotics Club &bull; Sherlocked Mystery Event
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
