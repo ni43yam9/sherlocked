@@ -1,0 +1,9 @@
+server.py
+sherlocked_data.json
+sherlocked_data.json.tmp
+assets/uploads/
+__pycache__/
+*.pyc
+README.md
+LICENSE
+.git/
