@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sherlocked — Leaderboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Courier+Prime:wght@400;700&family=Lora:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=8" />
+</head>
+<body>
+  <div class="scene-bg scene-bg--study" aria-hidden="true"></div>
+  <div class="scene-vignette scene-vignette--ghostly" aria-hidden="true"></div>
+  <div class="ghost-mist" aria-hidden="true"></div>
+  <canvas class="fog-canvas" id="fogCanvas" aria-hidden="true"></canvas>
+
+  <main class="page-shell">
+    <!-- Shown while Admin has NOT enabled leaderboard visibility -->
+    <section class="dossier dossier--case ledger-card" id="lbHiddenView" aria-labelledby="lbHiddenTitle">
+      <span class="corner corner--tl" aria-hidden="true"></span>
+      <span class="corner corner--tr" aria-hidden="true"></span>
+      <span class="corner corner--bl" aria-hidden="true"></span>
+      <span class="corner corner--br" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--top" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--bot" aria-hidden="true"></span>
+      <span class="ledger-clasp" aria-hidden="true"></span>
+
+      <div class="hourglass-badge" aria-hidden="true">
+        <span class="hourglass-ring" aria-hidden="true"></span>
+        <svg class="hourglass-svg" viewBox="0 0 48 48" fill="none">
+          <defs>
+            <clipPath id="lbHgTopClip">
+              <path d="M16 11h16v3.5c0 4.2-3.4 7.6-8 9.2-4.6-1.6-8-5-8-9.2V11z" />
+            </clipPath>
+            <clipPath id="lbHgBotClip">
+              <path d="M16 37h16v-3.5c0-4.2-3.4-7.6-8-9.2-4.6 1.6-8 5-8 9.2V37z" />
+            </clipPath>
+          </defs>
+          <rect class="hg-sand-top" x="15" y="12" width="18" height="12" fill="#e6c27a" clip-path="url(#lbHgTopClip)" />
+          <line class="hg-stream" x1="24" y1="23.5" x2="24" y2="36" stroke="#f0d491" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2.2 2.4" />
+          <path class="hg-sand-bot" d="M15 37 Q24 28 33 37 Z" fill="#d9b061" clip-path="url(#lbHgBotClip)" />
+          <path d="M13 9h22M13 39h22" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+          <path d="M15.5 9v5.2c0 4.5 3.6 8.2 8.5 9.8-4.9 1.6-8.5 5.3-8.5 9.8V39M32.5 9v5.2c0 4.5-3.6 8.2-8.5 9.8 4.9 1.6 8.5 5.3 8.5 9.8V39" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M18.2 13c.2 2.5 1.1 4.4 2.8 5.8" stroke="rgba(255,244,214,0.45)" stroke-width="1.1" stroke-linecap="round" />
+        </svg>
+      </div>
+
+      <h1 class="title-display" id="lbHiddenTitle">LEADERBOARD SHOWN SHORTLY</h1>
+    </section>
+
+    <!-- Shown automatically once Admin clicks "Show Leaderboard to Teams" -->
+    <article class="dossier dossier--rules ledger-card admin-dashboard" id="lbVisibleView" hidden aria-labelledby="lbPublicTitle">
+      <span class="corner corner--tl" aria-hidden="true"></span>
+      <span class="corner corner--tr" aria-hidden="true"></span>
+      <span class="corner corner--bl" aria-hidden="true"></span>
+      <span class="corner corner--br" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--top" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--bot" aria-hidden="true"></span>
+      <span class="ledger-clasp" aria-hidden="true"></span>
+
+      <div class="dossier-header" style="margin-bottom: 1.25rem;">
+        <div>
+          <h1 class="title-section" id="lbPublicTitle">Sherlocked Leaderboard</h1>
+        </div>
+        <div class="admin-status-pill is-live">
+          <span class="admin-status-pill__dot" aria-hidden="true"></span>
+          <span>LIVE</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>Rank</th>
+              <th>Team Name</th>
+              <th>Team ID</th>
+              <th>Status</th>
+              <th>Time Taken</th>
+              <th>Solved</th>
+            </tr>
+          </thead>
+          <tbody id="publicLeaderboardBody">
+            <tr><td colspan="6" class="table-empty">Loading standings...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <footer class="page-footer">
+      Robotics Club &bull; Sherlocked Mystery Event
+    </footer>
+  </main>
+
+  <script src="app.js?v=8"></script>
+</body>
+</html>

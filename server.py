@@ -9,9 +9,12 @@ Run: python server.py
 Default Admin Passcode: 221B  (override via env var SHERLOCKED_ADMIN_PASS)
 """
 
+import base64
 import json
 import os
+import re
 import threading
+import uuid
 from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -87,22 +90,35 @@ ANSWER_KEYS = {
     # 2: "your_answer_for_level_2",
 }
 
-QUESTIONS = [
+INITIAL_QUESTIONS = [
     {
         "id": i + 1,
-        "title": f"Level {i + 1:02d}" + (" — Final Clue" if i == len(QUESTION_IMAGE_URLS) - 1 else ""),
+        "title": f"Question {i + 1:02d}" + (" — Final Question" if i == len(QUESTION_IMAGE_URLS) - 1 else ""),
         "image": url,
-        "unlockAfterSeconds": i * UNLOCK_INTERVAL_SECONDS,
         "answer": ANSWER_KEYS.get(i + 1, f"answer{i + 1}"),
     }
     for i, url in enumerate(QUESTION_IMAGE_URLS)
 ]
 
+QUESTIONS = [dict(q) for q in INITIAL_QUESTIONS]
+
+DEFAULT_TEAM_PASSWORD = os.environ.get("SHERLOCKED_TEAM_PASS", "SHERLOCK")
+
+DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sherlocked_data.json")
+UPLOADS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "uploads")
+DATA_URL_RE = re.compile(r"^data:image/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024  # 4 MB max per uploaded question image
+
 _lock = threading.Lock()
 _state = {
     "started": False,
     "startedAt": None,
+    "paused": False,
+    "pausedAt": None,
+    "pausedTotalSeconds": 0.0,
+    "leaderboardVisible": False,
     "updatedAt": datetime.now(timezone.utc).isoformat(),
+    "teamPassword": DEFAULT_TEAM_PASSWORD,
 }
 
 _teams = {
@@ -110,36 +126,128 @@ _teams = {
         "teamId": "DEMO-01",
         "name": "Baker Street Irregulars (Sample)",
         "loggedInAt": datetime.now(timezone.utc).isoformat(),
-        "agreed": True,
-        "score": 12,
-        "answered": 12,
-        "solvedIds": list(range(1, 13)),
-        "lastSubmitAt": datetime.now(timezone.utc).isoformat(),
+        "agreed": False,
+        "score": 0,
+        "answered": 0,
+        "solvedIds": [],
+        "lastSubmitAt": None,
         "isDemo": True,
     },
     "DEMO-02": {
         "teamId": "DEMO-02",
         "name": "Inspector Lestrade (Sample)",
         "loggedInAt": datetime.now(timezone.utc).isoformat(),
-        "agreed": True,
-        "score": 9,
-        "answered": 10,
-        "solvedIds": list(range(1, 10)),
-        "lastSubmitAt": datetime.now(timezone.utc).isoformat(),
+        "agreed": False,
+        "score": 0,
+        "answered": 0,
+        "solvedIds": [],
+        "lastSubmitAt": None,
         "isDemo": True,
     },
     "DEMO-03": {
         "teamId": "DEMO-03",
         "name": "The Red-Headed League (Sample)",
         "loggedInAt": datetime.now(timezone.utc).isoformat(),
-        "agreed": True,
-        "score": 6,
-        "answered": 7,
-        "solvedIds": list(range(1, 7)),
-        "lastSubmitAt": datetime.now(timezone.utc).isoformat(),
+        "agreed": False,
+        "score": 0,
+        "answered": 0,
+        "solvedIds": [],
+        "lastSubmitAt": None,
         "isDemo": True,
     },
 }
+
+
+def save_data_unlocked():
+    """Persist state, questions, and team progress to disk (caller holds _lock)."""
+    try:
+        tmp = DATA_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"state": _state, "teams": _teams, "questions": QUESTIONS}, f, indent=2)
+        os.replace(tmp, DATA_FILE)
+    except OSError as exc:
+        print(f"Warning: could not save {DATA_FILE}: {exc}")
+
+
+def load_data():
+    """Load persisted state, questions, and team progress from disk on startup."""
+    global _state, _teams, QUESTIONS
+    if not os.path.exists(DATA_FILE):
+        return
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        if isinstance(payload.get("state"), dict):
+            _state.update(payload["state"])
+        if isinstance(payload.get("teams"), dict):
+            _teams = payload["teams"]
+        if isinstance(payload.get("questions"), list):
+            QUESTIONS = payload["questions"]
+        print(f"Loaded {len(_teams)} team(s) and {len(QUESTIONS)} question(s) from {DATA_FILE}")
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"Warning: could not load {DATA_FILE}: {exc}")
+
+
+def recompute_team_scores_unlocked():
+    valid_ids = {q["id"] for q in QUESTIONS}
+    total_q = len(QUESTIONS)
+    for team in _teams.values():
+        solved = [qid for qid in team.get("solvedIds", []) if qid in valid_ids]
+        team["solvedIds"] = solved
+        team["score"] = len(solved)
+        team["answered"] = min(int(team.get("answered", 0)), total_q)
+        if team["answered"] < len(solved):
+            team["answered"] = len(solved)
+        if total_q > 0 and len(solved) >= total_q:
+            team["completed"] = True
+            if team.get("completionTimeSeconds") is None:
+                team["completionTimeSeconds"] = round(get_elapsed_seconds(), 2)
+        else:
+            team["completed"] = False
+            team["completionTimeSeconds"] = None
+
+
+def is_valid_image_url(url: str) -> bool:
+    u = url.strip()
+    return u.startswith("https://") or u.startswith("http://") or u.startswith("assets/")
+
+
+def save_uploaded_image(data_url: str, question_id: int) -> str:
+    """Decode a base64 image data URL and save it inside assets/uploads/."""
+    match = DATA_URL_RE.match(data_url.strip())
+    if not match:
+        raise ValueError("Unsupported image format. Please upload a PNG, JPG, WEBP, or GIF image.")
+    ext = match.group(1).lower()
+    if ext == "jpeg":
+        ext = "jpg"
+    raw_b64 = re.sub(r"\s+", "", match.group(2))
+    try:
+        img_bytes = base64.b64decode(raw_b64, validate=True)
+    except Exception as exc:
+        raise ValueError("Could not decode uploaded image data.") from exc
+    if len(img_bytes) == 0:
+        raise ValueError("Uploaded image is empty.")
+    if len(img_bytes) > MAX_UPLOAD_BYTES:
+        raise ValueError("Uploaded image is too large (max 4 MB).")
+    os.makedirs(UPLOADS_DIR, exist_ok=True)
+    filename = f"q_{question_id}_{uuid.uuid4().hex[:8]}.{ext}"
+    full_path = os.path.join(UPLOADS_DIR, filename)
+    with open(full_path, "wb") as f:
+        f.write(img_bytes)
+    return f"assets/uploads/{filename}"
+
+
+def remove_uploaded_image_file(image_path: str):
+    """Remove local uploaded image file when its question is deleted."""
+    if not image_path or not image_path.startswith("assets/uploads/"):
+        return
+    base = os.path.abspath(UPLOADS_DIR)
+    full = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), image_path))
+    if full.startswith(base + os.sep) and os.path.isfile(full):
+        try:
+            os.remove(full)
+        except OSError:
+            pass
 
 
 def now_iso() -> str:
@@ -151,15 +259,36 @@ def get_elapsed_seconds() -> float:
         return 0.0
     try:
         start_dt = datetime.fromisoformat(_state["startedAt"])
-        return max(0.0, (datetime.now(timezone.utc) - start_dt).total_seconds())
+        if _state.get("paused") and _state.get("pausedAt"):
+            ref_dt = datetime.fromisoformat(_state["pausedAt"])
+        else:
+            ref_dt = datetime.now(timezone.utc)
+        total = (ref_dt - start_dt).total_seconds() - float(_state.get("pausedTotalSeconds", 0.0))
+        return max(0.0, total)
     except ValueError:
         return 0.0
+
+
+def find_team_key(team_id: str):
+    needle = team_id.strip().lower()
+    if not needle:
+        return None
+    for k in _teams.keys():
+        if k.lower() == needle:
+            return k
+    return None
 
 
 def get_state() -> dict:
     with _lock:
         return {
-            **dict(_state),
+            "started": _state["started"],
+            "startedAt": _state["startedAt"],
+            "paused": bool(_state.get("paused", False)),
+            "pausedAt": _state.get("pausedAt"),
+            "pausedTotalSeconds": round(float(_state.get("pausedTotalSeconds", 0.0)), 3),
+            "leaderboardVisible": bool(_state.get("leaderboardVisible", False)),
+            "updatedAt": _state["updatedAt"],
             "elapsedSeconds": round(get_elapsed_seconds(), 2),
         }
 
@@ -169,50 +298,101 @@ def set_started(started: bool) -> dict:
     with _lock:
         _state["started"] = started
         _state["startedAt"] = ts if started else None
+        _state["paused"] = False
+        _state["pausedAt"] = None
+        _state["pausedTotalSeconds"] = 0.0
         _state["updatedAt"] = ts
+        save_data_unlocked()
         return {
-            **dict(_state),
+            "started": _state["started"],
+            "startedAt": _state["startedAt"],
+            "paused": False,
+            "pausedAt": None,
+            "pausedTotalSeconds": 0.0,
+            "updatedAt": ts,
             "elapsedSeconds": 0.0,
         }
+
+
+def toggle_pause() -> dict:
+    ts_dt = datetime.now(timezone.utc)
+    ts = ts_dt.isoformat()
+    with _lock:
+        if not _state["started"]:
+            return None
+        if not _state.get("paused"):
+            _state["paused"] = True
+            _state["pausedAt"] = ts
+        else:
+            if _state.get("pausedAt"):
+                try:
+                    paused_dt = datetime.fromisoformat(_state["pausedAt"])
+                    _state["pausedTotalSeconds"] = float(_state.get("pausedTotalSeconds", 0.0)) + max(
+                        0.0, (ts_dt - paused_dt).total_seconds()
+                    )
+                except ValueError:
+                    pass
+            _state["paused"] = False
+            _state["pausedAt"] = None
+        _state["updatedAt"] = ts
+        save_data_unlocked()
+        return {
+            "started": _state["started"],
+            "startedAt": _state["startedAt"],
+            "paused": bool(_state["paused"]),
+            "pausedAt": _state["pausedAt"],
+            "pausedTotalSeconds": round(float(_state["pausedTotalSeconds"]), 3),
+            "updatedAt": ts,
+            "elapsedSeconds": round(get_elapsed_seconds(), 2),
+        }
+
+
+def is_level_unlocked(q_idx: int, solved_ids: set) -> bool:
+    if not _state["started"]:
+        return False
+    if q_idx == 0:
+        return True
+    prev_id = QUESTIONS[q_idx - 1]["id"]
+    return prev_id in solved_ids
 
 
 def build_public_questions(team_id: str = "") -> dict:
     with _lock:
         started = _state["started"]
         elapsed = get_elapsed_seconds()
-        team = _teams.get(team_id) if team_id else None
+        key = find_team_key(team_id) if team_id else None
+        team = _teams.get(key) if key else None
         solved_ids = set(team.get("solvedIds", [])) if team else set()
 
         items = []
         for idx, q in enumerate(QUESTIONS):
-            unlock_at = int(q["unlockAfterSeconds"])
-            if started and elapsed >= unlock_at:
+            unlocked = started and is_level_unlocked(idx, solved_ids)
+            if unlocked:
                 items.append({
                     "id": q["id"],
                     "index": idx,
                     "unlocked": True,
                     "title": q["title"],
                     "image": q["image"],
-                    "unlockAfterSeconds": unlock_at,
-                    "remainingSeconds": 0,
                     "solved": q["id"] in solved_ids,
                 })
             else:
-                remaining = int(max(1, unlock_at - elapsed + 0.999)) if started else unlock_at
                 items.append({
                     "id": q["id"],
                     "index": idx,
                     "unlocked": False,
-                    "title": f"Level {idx + 1:02d} (Locked)",
+                    "title": f"Question {idx + 1:02d} (Locked)",
                     "image": None,
-                    "unlockAfterSeconds": unlock_at,
-                    "remainingSeconds": remaining,
                     "solved": False,
                 })
 
         return {
             "started": started,
             "startedAt": _state["startedAt"],
+            "paused": bool(_state.get("paused", False)),
+            "pausedAt": _state.get("pausedAt"),
+            "pausedTotalSeconds": round(float(_state.get("pausedTotalSeconds", 0.0)), 3),
+            "leaderboardVisible": bool(_state.get("leaderboardVisible", False)),
             "elapsedSeconds": round(elapsed, 2),
             "total": len(QUESTIONS),
             "questions": items,
@@ -227,21 +407,39 @@ def build_dashboard() -> dict:
             {k: v for k, v in t.items() if k != "solvedIds"}
             for t in _teams.values()
         ]
+        # Minimum completion time wins:
+        # 1) Teams that finished ALL questions, sorted by lowest completionTimeSeconds first
+        # 2) Teams still in progress, sorted by highest score then earliest lastSubmitAt
         leaderboard = sorted(
             teams_list,
-            key=lambda t: (-t.get("score", 0), -t.get("answered", 0), t.get("lastSubmitAt") or "9999"),
+            key=lambda t: (
+                0 if t.get("completed") and t.get("completionTimeSeconds") is not None else 1,
+                float(t["completionTimeSeconds"]) if t.get("completed") and t.get("completionTimeSeconds") is not None else 1e12,
+                -int(t.get("score", 0)),
+                str(t.get("lastSubmitAt") or "9999"),
+            ),
         )
         admin_questions = []
-        for q in QUESTIONS:
-            unlock_at = int(q["unlockAfterSeconds"])
-            rem = int(max(0, unlock_at - elapsed + 0.999)) if started and elapsed < unlock_at else (0 if started else unlock_at)
+        for idx, q in enumerate(QUESTIONS):
             admin_questions.append({
-                **q,
-                "unlocked": bool(started and elapsed >= unlock_at),
-                "remainingSeconds": rem,
+                "id": q["id"],
+                "index": idx,
+                "title": q.get("title") or f"Question {idx + 1:02d}",
+                "image": q.get("image", ""),
+                "answer": q.get("answer", ""),
             })
         return {
-            "state": {**dict(_state), "elapsedSeconds": round(elapsed, 2)},
+            "state": {
+                "started": _state["started"],
+                "startedAt": _state["startedAt"],
+                "paused": bool(_state.get("paused", False)),
+                "pausedAt": _state.get("pausedAt"),
+                "pausedTotalSeconds": round(float(_state.get("pausedTotalSeconds", 0.0)), 3),
+                "leaderboardVisible": bool(_state.get("leaderboardVisible", False)),
+                "updatedAt": _state["updatedAt"],
+                "elapsedSeconds": round(elapsed, 2),
+            },
+            "teamPassword": _state.get("teamPassword", DEFAULT_TEAM_PASSWORD),
             "teams": teams_list,
             "leaderboard": leaderboard,
             "questions": admin_questions,
@@ -301,6 +499,26 @@ class SherlockedHandler(SimpleHTTPRequestHandler):
             self._send_json(200, build_public_questions(team_id))
             return
 
+        if path == "/api/leaderboard":
+            with _lock:
+                visible = bool(_state.get("leaderboardVisible", False))
+            if not visible:
+                self._send_json(
+                    403,
+                    {"visible": False, "error": "Leaderboard is currently hidden by the admin."},
+                )
+                return
+            dash = build_dashboard()
+            self._send_json(
+                200,
+                {
+                    "visible": True,
+                    "leaderboard": dash["leaderboard"],
+                    "totalQuestions": dash["stats"]["totalQuestions"],
+                },
+            )
+            return
+
         if path == "/api/admin/dashboard":
             if not self._is_admin_authorized():
                 self._send_json(401, {"error": "Invalid admin passcode."})
@@ -313,32 +531,53 @@ class SherlockedHandler(SimpleHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
 
+        if path == "/api/team/login":
+            data = _read_json(self)
+            team_id = str(data.get("teamId", "")).strip()
+            password = str(data.get("password", "")).strip()
+            if not team_id or not password:
+                self._send_json(400, {"error": "Team ID and Password are required."})
+                return
+            with _lock:
+                key = find_team_key(team_id)
+                if not key:
+                    self._send_json(404, {"error": "Team ID not found. Please ask the admin to add your team."})
+                    return
+                expected_pass = str(_state.get("teamPassword", DEFAULT_TEAM_PASSWORD))
+                if password != expected_pass:
+                    self._send_json(401, {"error": "Incorrect password. Check with the admin."})
+                    return
+                team = _teams[key]
+                team["lastLoginAt"] = now_iso()
+                save_data_unlocked()
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "team": {
+                            "teamId": team["teamId"],
+                            "name": team["name"],
+                            "agreed": bool(team.get("agreed")),
+                        },
+                    },
+                )
+            return
+
         if path == "/api/team/register":
             data = _read_json(self)
             team_id = str(data.get("teamId", "")).strip()
-            name = str(data.get("name", "")).strip()
             agreed = bool(data.get("agreed", False))
-            if not team_id or not name:
-                self._send_json(400, {"error": "Team Name and Team ID are required."})
+            if not team_id:
+                self._send_json(400, {"error": "Team ID is required."})
                 return
             with _lock:
-                existing = _teams.get(team_id)
-                if existing:
-                    existing["name"] = name
-                    if agreed:
-                        existing["agreed"] = True
-                else:
-                    _teams[team_id] = {
-                        "teamId": team_id,
-                        "name": name,
-                        "loggedInAt": now_iso(),
-                        "agreed": agreed,
-                        "score": 0,
-                        "answered": 0,
-                        "solvedIds": [],
-                        "lastSubmitAt": None,
-                        "isDemo": False,
-                    }
+                key = find_team_key(team_id)
+                if not key:
+                    self._send_json(404, {"error": "Team ID not found."})
+                    return
+                if agreed:
+                    _teams[key]["agreed"] = True
+                    save_data_unlocked()
             self._send_json(200, {"ok": True})
             return
 
@@ -358,19 +597,12 @@ class SherlockedHandler(SimpleHTTPRequestHandler):
                 if not _state["started"]:
                     self._send_json(403, {"error": "The event has not started yet."})
                     return
-                elapsed = get_elapsed_seconds()
-                if elapsed < q["unlockAfterSeconds"]:
-                    remaining = int(max(1, q["unlockAfterSeconds"] - elapsed + 0.999))
-                    self._send_json(
-                        403,
-                        {"error": f"This level is locked for another {remaining}s.", "remainingSeconds": remaining},
-                    )
+                if _state.get("paused"):
+                    self._send_json(403, {"error": "The quiz is currently paused by the admin."})
                     return
 
-                expected = q["answer"].strip().lower()
-                is_correct = answer == expected
-
-                team = _teams.get(team_id)
+                key = find_team_key(team_id)
+                team = _teams.get(key) if key else None
                 if not team:
                     team = {
                         "teamId": team_id,
@@ -386,12 +618,27 @@ class SherlockedHandler(SimpleHTTPRequestHandler):
                     _teams[team_id] = team
 
                 solved_ids = team.setdefault("solvedIds", [])
+                if q_index > 0 and QUESTIONS[q_index - 1]["id"] not in solved_ids:
+                    self._send_json(
+                        403,
+                        {"error": f"Solve Question {q_index:02d} first to unlock Question {q_index + 1:02d}."},
+                    )
+                    return
+
+                expected = q["answer"].strip().lower()
+                is_correct = answer == expected
+
                 already_solved = q["id"] in solved_ids
                 if is_correct and not already_solved:
                     solved_ids.append(q["id"])
                     team["score"] = len(solved_ids)
                 team["answered"] = max(team.get("answered", 0), len(solved_ids) if is_correct else q_index + 1)
                 team["lastSubmitAt"] = now_iso()
+                if len(QUESTIONS) > 0 and len(solved_ids) >= len(QUESTIONS):
+                    if not team.get("completed") or team.get("completionTimeSeconds") is None:
+                        team["completed"] = True
+                        team["completionTimeSeconds"] = round(get_elapsed_seconds(), 2)
+                save_data_unlocked()
 
                 self._send_json(
                     200,
@@ -400,11 +647,24 @@ class SherlockedHandler(SimpleHTTPRequestHandler):
                         "correct": is_correct,
                         "alreadySolved": already_solved,
                         "score": team["score"],
+                        "hasNext": q_index + 1 < len(QUESTIONS),
                     },
                 )
             return
 
-        if path in ("/api/admin/login", "/api/admin/start", "/api/admin/stop", "/api/admin/clear-demo"):
+        if path in (
+            "/api/admin/login",
+            "/api/admin/start",
+            "/api/admin/pause",
+            "/api/admin/stop",
+            "/api/admin/clear-demo",
+            "/api/admin/team/add",
+            "/api/admin/team/delete",
+            "/api/admin/team-password",
+            "/api/admin/question/add",
+            "/api/admin/question/delete",
+            "/api/admin/leaderboard-toggle",
+        ):
             if not self._is_admin_authorized():
                 self._send_json(401, {"error": "Invalid admin passcode."})
                 return
@@ -413,16 +673,143 @@ class SherlockedHandler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/admin/start":
                 set_started(True)
-                self._send_json(200, build_dashboard()["state"])
+                self._send_json(200, build_dashboard())
+                return
+            if path == "/api/admin/pause":
+                res_state = toggle_pause()
+                if res_state is None:
+                    self._send_json(400, {"error": "Start the event before pausing."})
+                    return
+                self._send_json(200, build_dashboard())
                 return
             if path == "/api/admin/stop":
                 set_started(False)
-                self._send_json(200, build_dashboard()["state"])
+                self._send_json(200, build_dashboard())
                 return
             if path == "/api/admin/clear-demo":
                 with _lock:
                     for tid in [k for k, v in _teams.items() if v.get("isDemo")]:
                         del _teams[tid]
+                    save_data_unlocked()
+                self._send_json(200, build_dashboard())
+                return
+            if path == "/api/admin/team/add":
+                data = _read_json(self)
+                name = str(data.get("name", "")).strip()
+                team_id = str(data.get("teamId", "")).strip()
+                if not name or not team_id:
+                    self._send_json(400, {"error": "Both Team Name and Team ID are required."})
+                    return
+                with _lock:
+                    if find_team_key(team_id):
+                        self._send_json(409, {"error": f"Team ID '{team_id}' already exists."})
+                        return
+                    _teams[team_id] = {
+                        "teamId": team_id,
+                        "name": name,
+                        "loggedInAt": now_iso(),
+                        "agreed": False,
+                        "score": 0,
+                        "answered": 0,
+                        "solvedIds": [],
+                        "lastSubmitAt": None,
+                        "isDemo": False,
+                    }
+                    save_data_unlocked()
+                self._send_json(200, build_dashboard())
+                return
+            if path == "/api/admin/team/delete":
+                data = _read_json(self)
+                team_id = str(data.get("teamId", "")).strip()
+                if not team_id:
+                    self._send_json(400, {"error": "Team ID is required."})
+                    return
+                with _lock:
+                    key = find_team_key(team_id)
+                    if not key:
+                        self._send_json(404, {"error": "Team not found."})
+                        return
+                    del _teams[key]
+                    save_data_unlocked()
+                self._send_json(200, build_dashboard())
+                return
+            if path == "/api/admin/team-password":
+                data = _read_json(self)
+                new_pass = str(data.get("password", "")).strip()
+                if len(new_pass) < 3:
+                    self._send_json(400, {"error": "Universal password must be at least 3 characters."})
+                    return
+                with _lock:
+                    _state["teamPassword"] = new_pass
+                    _state["updatedAt"] = now_iso()
+                    save_data_unlocked()
+                self._send_json(200, build_dashboard())
+                return
+            if path == "/api/admin/question/add":
+                data = _read_json(self)
+                image_data = str(data.get("imageData", "")).strip()
+                image_url = str(data.get("image", "")).strip()
+                answer = str(data.get("answer", "")).strip()
+                title = str(data.get("title", "")).strip()
+                if not answer:
+                    self._send_json(400, {"error": "Enter the correct answer for this question."})
+                    return
+                if not image_data and not (image_url and is_valid_image_url(image_url)):
+                    self._send_json(400, {"error": "Please drag & drop or upload a question image."})
+                    return
+                with _lock:
+                    next_id = max((int(q["id"]) for q in QUESTIONS), default=0) + 1
+                    if image_data:
+                        try:
+                            stored_image = save_uploaded_image(image_data, next_id)
+                        except ValueError as exc:
+                            self._send_json(400, {"error": str(exc)})
+                            return
+                    else:
+                        stored_image = image_url
+                    display_title = title or f"Question {len(QUESTIONS) + 1:02d}"
+                    QUESTIONS.append({
+                        "id": next_id,
+                        "title": display_title,
+                        "image": stored_image,
+                        "answer": answer,
+                    })
+                    recompute_team_scores_unlocked()
+                    save_data_unlocked()
+                self._send_json(200, build_dashboard())
+                return
+            if path == "/api/admin/leaderboard-toggle":
+                with _lock:
+                    _state["leaderboardVisible"] = not bool(_state.get("leaderboardVisible", False))
+                    _state["updatedAt"] = now_iso()
+                    save_data_unlocked()
+                self._send_json(200, build_dashboard())
+                return
+            if path == "/api/admin/question/delete":
+                data = _read_json(self)
+                qid = data.get("id")
+                try:
+                    qid_int = int(qid)
+                except (TypeError, ValueError):
+                    self._send_json(400, {"error": "Valid question id is required."})
+                    return
+                with _lock:
+                    removed = [q for q in QUESTIONS if int(q["id"]) == qid_int]
+                    if not removed:
+                        self._send_json(404, {"error": "Question not found."})
+                        return
+                    QUESTIONS[:] = [q for q in QUESTIONS if int(q["id"]) != qid_int]
+                    for rq in removed:
+                        remove_uploaded_image_file(str(rq.get("image", "")))
+                    recompute_team_scores_unlocked()
+                    save_data_unlocked()
+                self._send_json(200, build_dashboard())
+                return
+            if path == "/api/admin/leaderboard-toggle":
+                with _lock:
+                    _state["leaderboardVisible"] = not bool(_state.get("leaderboardVisible", False))
+                    _state["updatedAt"] = now_iso()
+                    save_data_unlocked()
                 self._send_json(200, build_dashboard())
                 return
 
@@ -439,6 +826,7 @@ class SherlockedHandler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    load_data()
     server = ThreadingHTTPServer((HOST, PORT), SherlockedHandler)
     print(f"Sherlocked server running at http://{HOST}:{PORT}/index.html ({len(QUESTIONS)} levels loaded)")
     print(f"Admin panel available at  http://{HOST}:{PORT}/admin.html")

@@ -1,4 +1,10 @@
-const { loadStore, saveStore, nowIso, readBody, setNoStore } = require("../../lib/store");
+const {
+  findTeamKey,
+  loadStore,
+  saveStore,
+  readBody,
+  setNoStore,
+} = require("../../lib/store");
 
 module.exports = async function handler(req, res) {
   setNoStore(res);
@@ -7,31 +13,20 @@ module.exports = async function handler(req, res) {
   }
   const data = await readBody(req);
   const teamId = String(data.teamId || "").trim();
-  const name = String(data.name || "").trim();
   const agreed = Boolean(data.agreed);
 
-  if (!teamId || !name) {
-    return res.status(400).json({ error: "Team Name and Team ID are required." });
+  if (!teamId) {
+    return res.status(400).json({ error: "Team ID is required." });
   }
 
   const store = await loadStore();
-  const existing = store.teams[teamId];
-  if (existing) {
-    existing.name = name;
-    if (agreed) existing.agreed = true;
-  } else {
-    store.teams[teamId] = {
-      teamId,
-      name,
-      loggedInAt: nowIso(),
-      agreed,
-      score: 0,
-      answered: 0,
-      solvedIds: [],
-      lastSubmitAt: null,
-      isDemo: false,
-    };
+  const key = findTeamKey(store.teams, teamId);
+  if (!key) {
+    return res.status(404).json({ error: "Team ID not found." });
   }
-  await saveStore(store);
+  if (agreed) {
+    store.teams[key].agreed = true;
+    await saveStore(store);
+  }
   return res.status(200).json({ ok: true });
 };

@@ -18,8 +18,12 @@ module.exports = async function handler(req, res) {
   const store = await loadStore();
   const ts = nowIso();
   store.state = {
+    ...store.state,
     started: false,
     startedAt: null,
+    paused: false,
+    pausedAt: null,
+    pausedTotalSeconds: 0,
     updatedAt: ts,
   };
   await saveStore(store);

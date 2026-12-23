@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Courier+Prime:wght@400;700&family=Lora:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=8" />
 </head>
 <body>
   <div class="scene-bg scene-bg--study" aria-hidden="true"></div>
@@ -46,8 +46,30 @@
         </svg>
       </div>
 
-      <p class="eyebrow">Standing By &bull; 221B Baker Street</p>
       <h1 class="title-display" id="waitingTitle">EVENT STARTS SHORTLY</h1>
+    </section>
+
+    <!-- View 1B: Paused Overlay (shown when Admin stops/pauses the quiz mid-event) -->
+    <section class="dossier dossier--case ledger-card" id="pausedView" hidden aria-labelledby="pausedTitle">
+      <span class="corner corner--tl" aria-hidden="true"></span>
+      <span class="corner corner--tr" aria-hidden="true"></span>
+      <span class="corner corner--bl" aria-hidden="true"></span>
+      <span class="corner corner--br" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--top" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--bot" aria-hidden="true"></span>
+      <span class="ledger-clasp" aria-hidden="true"></span>
+
+      <div class="hourglass-badge hourglass-badge--paused" aria-hidden="true">
+        <svg class="pause-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="6" y="4" width="4" height="16" rx="1" />
+          <rect x="14" y="4" width="4" height="16" rx="1" />
+        </svg>
+      </div>
+
+      <h1 class="title-display" id="pausedTitle">QUIZ PAUSED</h1>
+      <p class="subtitle waiting-copy">
+        The quiz is stopped by the admin. It will start again shortly.
+      </p>
     </section>
 
     <!-- View 2: Timed Image-Based Question View -->
@@ -60,20 +82,12 @@
       <span class="ledger-hinge ledger-hinge--bot" aria-hidden="true"></span>
       <span class="ledger-clasp" aria-hidden="true"></span>
 
-      <!-- Clue Pills (previous unlocked, future locked with countdown) -->
-      <nav class="clue-tabs" id="clueTabs" aria-label="Question selector"></nav>
+      <h1 class="title-section question-title" id="questionHeading">Loading Question...</h1>
 
-      <div class="question-meta">
-        <span class="eyebrow" id="questionCounter">Question 1 of 3</span>
-        <span class="evidence-stamp" id="evidenceStamp" aria-hidden="true">THE CLUE &bull; LIVE</span>
-      </div>
-
-      <h1 class="title-section question-title" id="questionHeading">Loading Clue...</h1>
-
-      <!-- Clue Image Frame (click to zoom) -->
+      <!-- Question Image Frame (click to zoom) -->
       <div class="clue-image-frame" id="clueImageFrame">
-        <img class="clue-image" id="questionImage" src="" alt="Clue image" />
-        <button class="clue-zoom-btn" id="clueZoomBtn" type="button" aria-label="Zoom clue image">
+        <img class="clue-image" id="questionImage" src="" alt="Question image" />
+        <button class="clue-zoom-btn" id="clueZoomBtn" type="button" aria-label="Zoom question image">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="8" />
             <line x1="21" y1="21" x2="16.65" y2="16.65" />
@@ -107,18 +121,27 @@
       </form>
 
       <div class="alert" id="answerFeedback" role="status" aria-live="polite"></div>
+    </section>
 
-      <!-- Previous / Time-Locked Next Navigation -->
-      <div class="clue-nav">
-        <button class="btn-ghost clue-nav__btn" id="prevClueBtn" type="button">
-          <span>&larr; Previous</span>
-        </button>
+    <!-- View 3: Shown after all 51 questions are solved -->
+    <section class="dossier dossier--case ledger-card" id="completeView" hidden aria-labelledby="completeTitle">
+      <span class="corner corner--tl" aria-hidden="true"></span>
+      <span class="corner corner--tr" aria-hidden="true"></span>
+      <span class="corner corner--bl" aria-hidden="true"></span>
+      <span class="corner corner--br" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--top" aria-hidden="true"></span>
+      <span class="ledger-hinge ledger-hinge--bot" aria-hidden="true"></span>
+      <span class="ledger-clasp" aria-hidden="true"></span>
 
-        <div class="clue-nav__next-wrap" id="nextClueWrap">
-          <button class="btn-brass btn-brass--hero clue-nav__btn" id="nextClueBtn" type="button" disabled>
-            <span>Next Clue &rarr;</span>
-          </button>
-        </div>
+      <div class="wax-seal-large" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      </div>
+
+      <h1 class="title-display" id="completeTitle">CASE COMPLETE</h1>
+      <div class="case-actions" id="completeLbActions">
+        <a class="btn-brass" href="leaderboard.html">View Leaderboard</a>
       </div>
     </section>
 
@@ -128,11 +151,11 @@
   </main>
 
   <!-- Fullscreen Image Zoom Lightbox -->
-  <div class="lightbox" id="clueLightbox" hidden role="dialog" aria-modal="true" aria-label="Zoomed clue image">
+  <div class="lightbox" id="clueLightbox" hidden role="dialog" aria-modal="true" aria-label="Zoomed question image">
     <button class="lightbox__close" id="lightboxCloseBtn" type="button" aria-label="Close zoomed image">&times;</button>
-    <img class="lightbox__img" id="lightboxImg" src="" alt="Zoomed clue" />
+    <img class="lightbox__img" id="lightboxImg" src="" alt="Zoomed question" />
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

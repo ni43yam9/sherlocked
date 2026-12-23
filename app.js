@@ -67,10 +67,21 @@
       .replace(/"/g, "&quot;");
   }
 
-  function formatCountdown(sec) {
-    const s = Math.max(0, Math.ceil(Number(sec) || 0));
-    const mins = Math.floor(s / 60);
-    const rem = s % 60;
+  function formatDuration(sec) {
+    if (sec === null || sec === undefined || !Number.isFinite(Number(sec))) return "\u2014";
+    const total = Math.max(0, Math.round(Number(sec)));
+    const hrs = Math.floor(total / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    const rem = total % 60;
+    if (hrs > 0) {
+      return (
+        String(hrs).padStart(2, "0") +
+        ":" +
+        String(mins).padStart(2, "0") +
+        ":" +
+        String(rem).padStart(2, "0")
+      );
+    }
     return String(mins).padStart(2, "0") + ":" + String(rem).padStart(2, "0");
   }
 
@@ -111,6 +122,9 @@
         const local = readLocalEventState();
         if (local && local.started && local.startedAt) {
           params.set("startedAt", local.startedAt);
+          if (local.paused) params.set("paused", "1");
+          if (local.pausedAt) params.set("pausedAt", local.pausedAt);
+          if (local.pausedTotalSeconds) params.set("pausedTotalSeconds", String(local.pausedTotalSeconds));
         }
         const res = await fetch("/api/questions?" + params.toString(), { cache: "no-store" });
         if (res.ok) return await res.json();
@@ -159,6 +173,8 @@
         questionIndex: questionIndex,
         answer: answer,
         startedAt: local && local.started && local.startedAt ? local.startedAt : "",
+        paused: Boolean(local && local.paused),
+        pausedTotalSeconds: Number(local && local.pausedTotalSeconds ? local.pausedTotalSeconds : 0),
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -168,16 +184,35 @@
     return data;
   }
 
-  async function adminApi(path, method, adminKey) {
+  async function teamLogin(teamId, password) {
+    if (!isHttp()) {
+      throw new Error("Server not connected. Start python server.py first.");
+    }
+    const res = await fetch("/api/team/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ teamId: teamId, password: password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Login failed.");
+    }
+    return data;
+  }
+
+  async function adminApi(path, method, adminKey, bodyObj) {
     if (isHttp()) {
-      const res = await fetch(path, {
-        method: method,
-        headers: { "X-Admin-Key": adminKey },
-        cache: "no-store",
-      });
-      if (res.status === 401) throw new Error("Invalid admin passcode.");
-      if (!res.ok) throw new Error("Server request failed.");
-      return await res.json();
+      const headers = { "X-Admin-Key": adminKey };
+      const opts = { method: method, headers: headers, cache: "no-store" };
+      if (bodyObj !== undefined) {
+        headers["Content-Type"] = "application/json";
+        opts.body = JSON.stringify(bodyObj);
+      }
+      const res = await fetch(path, opts);
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) throw new Error(data.error || "Invalid admin passcode.");
+      if (!res.ok) throw new Error(data.error || "Server request failed.");
+      return data;
     }
     if (adminKey !== ADMIN_PASS_FALLBACK) throw new Error("Invalid admin passcode.");
     throw new Error("Start server.py to use the Admin Dashboard.");
@@ -246,8 +281,9 @@
     const form = document.getElementById("loginForm");
     if (!form) return;
 
-    const teamNameInput = document.getElementById("teamName");
     const teamIdInput = document.getElementById("teamId");
+    const passInput = document.getElementById("teamPassword");
+    const togglePassBtn = document.getElementById("toggleTeamPass");
     const errorBox = document.getElementById("loginError");
     const loginBtn = document.getElementById("loginBtn");
     const card = document.getElementById("loginCard");
@@ -261,18 +297,28 @@
     });
 
     const existing = readSession();
-    if (existing && existing.name) {
-      teamNameInput.value = existing.name;
-      if (existing.teamId) teamIdInput.value = existing.teamId;
+    if (existing && existing.teamId) {
+      teamIdInput.value = existing.teamId;
+    }
+
+    if (togglePassBtn && passInput) {
+      togglePassBtn.addEventListener("click", function () {
+        const isHidden = passInput.type === "password";
+        passInput.type = isHidden ? "text" : "password";
+        togglePassBtn.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
+        togglePassBtn.innerHTML = isHidden
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+      });
     }
 
     function clearErrors() {
       errorBox.classList.remove("is-visible");
       errorBox.textContent = "";
-      [teamNameInput, teamIdInput].forEach((el) => el.classList.remove("is-error"));
+      [teamIdInput, passInput].forEach((el) => el.classList.remove("is-error"));
     }
 
-    [teamNameInput, teamIdInput].forEach((el) => el.addEventListener("input", clearErrors));
+    [teamIdInput, passInput].forEach((el) => el.addEventListener("input", clearErrors));
 
     function showError(message, invalidField) {
       errorBox.textContent = message;
@@ -292,35 +338,45 @@
       e.preventDefault();
       clearErrors();
 
-      const teamName = teamNameInput.value.trim();
       const teamId = teamIdInput.value.trim();
+      const password = passInput.value.trim();
 
-      if (!teamName) {
-        showError("Please enter your Team Name to continue.", teamNameInput);
-        return;
-      }
       if (!teamId) {
         showError("Please enter your Team ID to continue.", teamIdInput);
         return;
       }
-
-      const sessionObj = {
-        name: teamName,
-        teamId: teamId,
-        loggedInAt: new Date().toISOString(),
-        agreed: false,
-        agreedAt: null,
-      };
-      writeSession(sessionObj, false);
-      await reportTeam(sessionObj);
+      if (!password) {
+        showError("Please enter the event password.", passInput);
+        return;
+      }
 
       loginBtn.disabled = true;
-      loginBtn.innerHTML =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Unsealing Dossier...</span>';
+      try {
+        const resp = await teamLogin(teamId, password);
+        const team = resp.team || { name: teamId, teamId: teamId, agreed: false };
+        const alreadyAgreed = Boolean(team.agreed);
+        const sessionObj = {
+          name: team.name,
+          teamId: team.teamId,
+          loggedInAt: new Date().toISOString(),
+          agreed: alreadyAgreed,
+          agreedAt: alreadyAgreed ? new Date().toISOString() : null,
+        };
+        writeSession(sessionObj, false);
 
-      setTimeout(function () {
-        window.location.href = "rules.html";
-      }, 420);
+        loginBtn.innerHTML =
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Unsealing Dossier...</span>';
+
+        setTimeout(function () {
+          window.location.href = alreadyAgreed ? "case.html" : "rules.html";
+        }, 420);
+      } catch (err) {
+        loginBtn.disabled = false;
+        loginBtn.innerHTML = defaultLoginBtnHTML;
+        const msg = err && err.message ? err.message : "Could not log in.";
+        const target = /password/i.test(msg) ? passInput : teamIdInput;
+        showError(msg, target);
+      }
     });
   }
 
@@ -426,7 +482,10 @@
      ------------------------------------------------------------------------ */
   function initCasePage() {
     const waitingView = document.getElementById("waitingView");
+    const pausedView = document.getElementById("pausedView");
     const questionView = document.getElementById("questionView");
+    const completeView = document.getElementById("completeView");
+    const completeLbActions = document.getElementById("completeLbActions");
     if (!waitingView || !questionView) return;
 
     const session = readSession();
@@ -435,8 +494,6 @@
       return;
     }
 
-    const clueTabs = document.getElementById("clueTabs");
-    const questionCounter = document.getElementById("questionCounter");
     const questionHeading = document.getElementById("questionHeading");
     const questionImage = document.getElementById("questionImage");
     const clueZoomBtn = document.getElementById("clueZoomBtn");
@@ -446,15 +503,12 @@
     const answerForm = document.getElementById("answerForm");
     const answerInput = document.getElementById("answerInput");
     const answerFeedback = document.getElementById("answerFeedback");
-    const prevClueBtn = document.getElementById("prevClueBtn");
-    const nextClueBtn = document.getElementById("nextClueBtn");
     const submitAnswerBtn = document.getElementById("submitAnswerBtn");
 
     let latestPayload = null;
     let currentIndex = 0;
-    let wasStarted = false;
     let lastRenderedKey = "";
-    const draftAnswers = {}; // preserve typed text per clue
+    let advancing = false;
 
     function setFeedback(type, msg) {
       if (!answerFeedback) return;
@@ -467,162 +521,88 @@
       answerFeedback.textContent = msg;
     }
 
-    function selectClue(idx) {
-      if (!latestPayload || !latestPayload.questions) return;
-      const target = latestPayload.questions[idx];
-      if (!target || !target.unlocked) return; // strictly block locked clues!
-      if (answerInput) draftAnswers[currentIndex] = answerInput.value;
-      currentIndex = idx;
-      setFeedback("", "");
-      renderView();
+    function findCurrentQuestionIndex(qs) {
+      // Jump straight to the first unlocked unsolved question; if all solved, return -1
+      for (let i = 0; i < qs.length; i++) {
+        if (qs[i].unlocked && !qs[i].solved) return i;
+      }
+      return -1;
     }
 
     function renderView() {
       if (!latestPayload) return;
 
       const started = Boolean(latestPayload.started);
-      document.body.classList.toggle("is-question-mode", started);
+      const paused = Boolean(latestPayload.paused);
+      document.body.classList.toggle("is-question-mode", started && !paused);
 
       if (!started) {
-        wasStarted = false;
         currentIndex = 0;
         lastRenderedKey = "";
         document.body.classList.remove("q-bg-1", "q-bg-2", "q-bg-3");
         questionView.hidden = true;
+        if (pausedView) pausedView.hidden = true;
+        if (completeView) completeView.hidden = true;
         waitingView.hidden = false;
         return;
       }
 
-      if (!wasStarted) {
-        wasStarted = true;
-        currentIndex = 0;
+      if (paused) {
+        document.body.classList.remove("q-bg-1", "q-bg-2", "q-bg-3");
+        waitingView.hidden = true;
+        questionView.hidden = true;
+        if (completeView) completeView.hidden = true;
+        if (pausedView) pausedView.hidden = false;
+        return;
       }
+
+      if (pausedView) pausedView.hidden = true;
 
       const qs = latestPayload.questions || [];
       if (!qs.length) return;
 
-      // Safety: if current clue somehow became locked (e.g. reset), step back to last unlocked
-      if (!qs[currentIndex] || !qs[currentIndex].unlocked) {
-        let fallbackIdx = 0;
-        for (let i = 0; i < qs.length; i++) {
-          if (qs[i].unlocked) fallbackIdx = i;
+      if (advancing) return;
+
+      const targetIdx = findCurrentQuestionIndex(qs);
+      if (targetIdx === -1) {
+        document.body.classList.remove("q-bg-1", "q-bg-2", "q-bg-3");
+        waitingView.hidden = true;
+        questionView.hidden = true;
+        if (completeView) completeView.hidden = false;
+        if (completeLbActions) {
+          completeLbActions.hidden = false;
         }
-        currentIndex = fallbackIdx;
+        return;
       }
 
+      currentIndex = targetIdx;
       const q = qs[currentIndex];
       waitingView.hidden = true;
+      if (completeView) completeView.hidden = true;
       questionView.hidden = false;
 
       // Switch distinct blurred background per question
       document.body.classList.remove("q-bg-1", "q-bg-2", "q-bg-3");
       document.body.classList.add("q-bg-" + ((currentIndex % 3) + 1));
 
-      // Render compact scrollable level pills (previous clickable, future locked with tooltip)
-      if (clueTabs) {
-        clueTabs.innerHTML = qs
-          .map(function (item, idx) {
-            const isActive = idx === currentIndex;
-            const classes = ["clue-tab", "clue-tab--compact"];
-            if (isActive) classes.push("is-active");
-            if (item.solved) classes.push("is-solved");
-            if (!item.unlocked) classes.push("is-locked");
-
-            const num = String(idx + 1).padStart(2, "0");
-            const label = item.solved ? num + " \u2713" : num;
-            const title = item.unlocked
-              ? "Level " + num + (item.solved ? " (Solved)" : "")
-              : "Level " + num + " unlocks in " + formatCountdown(item.remainingSeconds);
-
-            return (
-              '<button type="button" class="' +
-              classes.join(" ") +
-              '" data-clue-idx="' +
-              idx +
-              '" title="' +
-              escapeHtml(title) +
-              '"' +
-              (!item.unlocked ? " disabled" : "") +
-              ">" +
-              escapeHtml(label) +
-              "</button>"
-            );
-          })
-          .join("");
-
-        clueTabs.querySelectorAll("[data-clue-idx]").forEach(function (btn) {
-          btn.addEventListener("click", function () {
-            selectClue(Number(btn.getAttribute("data-clue-idx")));
-          });
-        });
-
-        const activeBtn = clueTabs.querySelector(".clue-tab.is-active");
-        if (activeBtn && typeof activeBtn.scrollIntoView === "function" && lastRenderedKey.indexOf(currentIndex + ":") !== 0) {
-          activeBtn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-        }
-      }
-
-      // Only reload image/input when switching clue or newly unlocking it
-      const renderKey = currentIndex + ":" + (q.image || "") + ":" + String(q.solved);
+      const renderKey = currentIndex + ":" + (q.image || "");
       if (renderKey !== lastRenderedKey) {
         lastRenderedKey = renderKey;
-        if (questionCounter) questionCounter.textContent = "Question " + (currentIndex + 1) + " of " + qs.length;
         if (questionHeading) questionHeading.textContent = q.title;
         if (questionImage && q.image) {
           questionImage.src = q.image;
           questionImage.alt = q.title;
         }
         if (answerInput) {
-          answerInput.value = draftAnswers[currentIndex] || "";
+          answerInput.value = "";
           answerInput.classList.remove("is-error");
         }
-        if (submitAnswerBtn) {
-          submitAnswerBtn.innerHTML = q.solved
-            ? "<span>Solved \u2713</span>"
-            : "<span>Submit Answer</span>";
-        }
+        setFeedback("", "");
       }
-
-      // Previous button — always accessible for earlier unlocked clues
-      if (prevClueBtn) {
-        prevClueBtn.disabled = currentIndex === 0;
-      }
-
-      // Next button — STRICTLY locked until next clue's server unlock time arrives
-      if (nextClueBtn) {
-        const nextQ = qs[currentIndex + 1];
-        if (!nextQ) {
-          nextClueBtn.disabled = true;
-          nextClueBtn.innerHTML = "<span>Final Clue</span>";
-        } else if (nextQ.unlocked) {
-          nextClueBtn.disabled = false;
-          nextClueBtn.innerHTML = "<span>Next Clue &rarr;</span>";
-        } else {
-          nextClueBtn.disabled = true;
-          nextClueBtn.innerHTML =
-            "<span>Next unlocks in " + formatCountdown(nextQ.remainingSeconds) + "</span>";
-        }
-      }
-    }
-
-    if (prevClueBtn) {
-      prevClueBtn.addEventListener("click", function () {
-        if (currentIndex > 0) selectClue(currentIndex - 1);
-      });
-    }
-
-    if (nextClueBtn) {
-      nextClueBtn.addEventListener("click", function () {
-        if (latestPayload && latestPayload.questions) {
-          const nextQ = latestPayload.questions[currentIndex + 1];
-          if (nextQ && nextQ.unlocked) selectClue(currentIndex + 1);
-        }
-      });
     }
 
     if (answerInput) {
       answerInput.addEventListener("input", function () {
-        draftAnswers[currentIndex] = answerInput.value;
         answerInput.classList.remove("is-error");
       });
     }
@@ -630,6 +610,7 @@
     if (answerForm) {
       answerForm.addEventListener("submit", async function (e) {
         e.preventDefault();
+        if (advancing) return;
         const val = answerInput ? answerInput.value.trim() : "";
         if (!val) {
           if (answerInput) {
@@ -643,16 +624,21 @@
         try {
           const res = await submitTeamAnswer(session, currentIndex, val);
           if (res.correct) {
+            advancing = true;
             setFeedback(
               "success",
-              res.alreadySolved
-                ? "Correct! You already solved this clue."
-                : "Correct answer! Your score has been updated."
+              res.hasNext
+                ? "Correct! Opening the next question..."
+                : "Correct! Congratulations — all questions completed!"
             );
-            await syncQuestions();
+            setTimeout(async function () {
+              advancing = false;
+              lastRenderedKey = "";
+              await syncQuestions();
+            }, 650);
           } else {
             if (answerInput) answerInput.classList.add("is-error");
-            setFeedback("error", "Incorrect answer. Inspect the clue image carefully and try again!");
+            setFeedback("error", "Incorrect answer. Check the question image carefully and try again!");
           }
         } catch (err) {
           setFeedback("error", err && err.message ? err.message : "Could not submit answer.");
@@ -720,7 +706,9 @@
     const statusValue = document.getElementById("adminStatusValue");
     const statusTime = document.getElementById("adminStatusTime");
     const startBtn = document.getElementById("adminStartBtn");
-    const stopBtn = document.getElementById("adminStopBtn");
+    const pauseBtn = document.getElementById("adminPauseBtn");
+    const toggleLbVisBtn = document.getElementById("toggleLbVisBtn");
+    const lbVisBadge = document.getElementById("lbVisBadge");
     const clearDemoBtn = document.getElementById("clearDemoBtn");
     const actionError = document.getElementById("adminActionError");
     const storageBanner = document.getElementById("storageModeBanner");
@@ -732,11 +720,46 @@
     const leaderboardBody = document.getElementById("leaderboardBody");
     const teamsBody = document.getElementById("teamsBody");
     const questionsList = document.getElementById("adminQuestionsList");
+    const universalPassForm = document.getElementById("universalPassForm");
+    const universalPassInput = document.getElementById("universalPassInput");
+    const universalPassMsg = document.getElementById("universalPassMsg");
+    const addTeamForm = document.getElementById("addTeamForm");
+    const newTeamName = document.getElementById("newTeamName");
+    const newTeamId = document.getElementById("newTeamId");
+    const addTeamMsg = document.getElementById("addTeamMsg");
+    const addQuestionForm = document.getElementById("addQuestionForm");
+    const questionDropzone = document.getElementById("questionDropzone");
+    const newQuestionFile = document.getElementById("newQuestionFile");
+    const dropzonePrompt = document.getElementById("dropzonePrompt");
+    const dropzonePreview = document.getElementById("dropzonePreview");
+    const dropzonePreviewImg = document.getElementById("dropzonePreviewImg");
+    const dropzoneFileName = document.getElementById("dropzoneFileName");
+    const dropzoneFileSize = document.getElementById("dropzoneFileSize");
+    const dropzoneClearBtn = document.getElementById("dropzoneClearBtn");
+    const addQuestionBtn = document.getElementById("addQuestionBtn");
+    const newQuestionAnswer = document.getElementById("newQuestionAnswer");
+    const newQuestionTitle = document.getElementById("newQuestionTitle");
+    const addQuestionMsg = document.getElementById("addQuestionMsg");
+    const questionsCountLabel = document.getElementById("questionsCountLabel");
+
+    let pendingImageData = "";
 
     let adminKey = "";
     let pollTimer = null;
-    let questionsBuilt = false;
+    let questionsSignature = "";
     let currentStorageMode = "";
+    let universalPassInitialized = false;
+
+    function setMiniAlert(el, type, msg) {
+      if (!el) return;
+      if (!msg) {
+        el.className = "alert";
+        el.textContent = "";
+        return;
+      }
+      el.className = "alert is-visible alert--" + type;
+      el.textContent = msg;
+    }
 
     function showLoginError(msg) {
       if (loginError) {
@@ -809,27 +832,69 @@
         }
       }
       const live = Boolean(state.started);
-      const elapsedSec =
-        live && state.startedAt
-          ? Math.max(0, Math.floor((Date.now() - new Date(state.startedAt).getTime()) / 1000))
-          : 0;
+      const paused = Boolean(live && state.paused);
+      const elapsedSec = live
+        ? Math.max(
+            0,
+            Math.floor(
+              ((paused && state.pausedAt ? new Date(state.pausedAt).getTime() : Date.now()) -
+                new Date(state.startedAt).getTime()) /
+                1000 -
+                Number(state.pausedTotalSeconds || 0)
+            )
+          )
+        : 0;
       const stats = data.stats || {};
       const teams = data.teams || [];
       const leaderboard = data.leaderboard || [];
       const questions = data.questions || [];
 
-      if (statusPill) statusPill.classList.toggle("is-live", live);
-      if (statusLabel) statusLabel.textContent = live ? "EVENT LIVE" : "WAITING";
-      if (statusBox) statusBox.classList.toggle("is-live", live);
-      if (statusValue) statusValue.textContent = live ? "EVENT LIVE" : "WAITING (NOT STARTED)";
+      if (statusPill) {
+        statusPill.classList.toggle("is-live", live && !paused);
+        statusPill.classList.toggle("is-paused", paused);
+      }
+      if (statusLabel) {
+        statusLabel.textContent = paused ? "PAUSED" : live ? "EVENT LIVE" : "WAITING";
+      }
+      if (statusBox) {
+        statusBox.classList.toggle("is-live", live && !paused);
+        statusBox.classList.toggle("is-paused", paused);
+      }
+      if (statusValue) {
+        statusValue.textContent = paused
+          ? "QUIZ PAUSED BY ADMIN"
+          : live
+          ? "EVENT LIVE"
+          : "WAITING (NOT STARTED)";
+      }
       if (statusTime) {
-        statusTime.textContent =
-          live && state.startedAt
-            ? "Questions unlocked since " + fmtTime(state.startedAt) + " (" + elapsedSec + "s elapsed)"
-            : 'Teams currently see "EVENT STARTS SHORTLY".';
+        if (paused) {
+          statusTime.textContent =
+            'Teams currently see "QUIZ PAUSED". Timers frozen at ' + elapsedSec + "s.";
+        } else if (live && state.startedAt) {
+          statusTime.textContent =
+            "Questions unlocked since " + fmtTime(state.startedAt) + " (" + elapsedSec + "s elapsed)";
+        } else {
+          statusTime.textContent = 'Teams currently see "EVENT STARTS SHORTLY".';
+        }
       }
       if (startBtn) startBtn.disabled = live;
-      if (stopBtn) stopBtn.disabled = !live;
+      if (pauseBtn) {
+        pauseBtn.disabled = !live;
+        pauseBtn.classList.toggle("is-resuming", paused);
+        pauseBtn.innerHTML = paused ? "<span>Resume Quiz</span>" : "<span>Pause Quiz</span>";
+      }
+      const lbVisible = Boolean(state.leaderboardVisible);
+      if (lbVisBadge) {
+        lbVisBadge.className = lbVisible ? "pill-ok" : "pill-wait";
+        lbVisBadge.textContent = lbVisible ? "Visible to Teams" : "Hidden from Teams";
+      }
+      if (toggleLbVisBtn) {
+        toggleLbVisBtn.innerHTML = lbVisible
+          ? "<span>Hide Leaderboard from Teams</span>"
+          : "<span>Show Leaderboard to Teams</span>";
+        toggleLbVisBtn.classList.toggle("is-lb-shown", lbVisible);
+      }
 
       if (statTeams) statTeams.textContent = String(stats.totalTeams ?? teams.length);
       if (statAgreed) statAgreed.textContent = String(stats.agreedTeams ?? 0);
@@ -844,14 +909,21 @@
           leaderboardBody.innerHTML = leaderboard
             .map(function (t, i) {
               const rankClass = i === 0 ? "rank-gold" : i === 1 ? "rank-silver" : i === 2 ? "rank-bronze" : "";
+              const isDone = Boolean(t.completed && t.completionTimeSeconds !== null && t.completionTimeSeconds !== undefined);
+              const statusHtml = isDone
+                ? '<span class="pill-ok">' + (i === 0 ? "Winner" : "Completed") + "</span>"
+                : '<span class="pill-wait">In Progress</span>';
+              const timeHtml = isDone
+                ? '<span class="score-cell">' + formatDuration(t.completionTimeSeconds) + "</span>"
+                : '<span class="mono-cell" style="color:var(--ink-muted);">\u2014</span>';
               return (
                 "<tr>" +
                 '<td><span class="rank-badge ' + rankClass + '">#' + (i + 1) + "</span></td>" +
                 "<td><strong>" + escapeHtml(t.name) + "</strong></td>" +
                 '<td class="mono-cell">' + escapeHtml(t.teamId) + "</td>" +
-                '<td class="score-cell">' + Number(t.score || 0) + "</td>" +
-                "<td>" + Number(t.answered || 0) + " / " + (questions.length || 3) + "</td>" +
-                '<td class="mono-cell">' + fmtTime(t.lastSubmitAt) + "</td>" +
+                "<td>" + statusHtml + "</td>" +
+                "<td>" + timeHtml + "</td>" +
+                "<td>" + Number(t.score || 0) + " / " + (questions.length || 0) + "</td>" +
                 "</tr>"
               );
             })
@@ -859,10 +931,15 @@
         }
       }
 
+      if (universalPassInput && data.teamPassword && !universalPassInitialized) {
+        universalPassInput.value = data.teamPassword;
+        universalPassInitialized = true;
+      }
+
       if (teamsBody) {
         if (teams.length === 0) {
           teamsBody.innerHTML =
-            '<tr><td colspan="4" class="table-empty">No teams have logged in yet.</td></tr>';
+            '<tr><td colspan="3" class="table-empty">No teams added yet. Use &ldquo;Add New Team&rdquo; above.</td></tr>';
         } else {
           teamsBody.innerHTML = teams
             .map(function (t) {
@@ -870,8 +947,7 @@
                 "<tr>" +
                 "<td><strong>" + escapeHtml(t.name) + "</strong></td>" +
                 '<td class="mono-cell">' + escapeHtml(t.teamId) + "</td>" +
-                "<td>" + (t.agreed ? '<span class="pill-ok">Agreed</span>' : '<span class="pill-wait">Pending</span>') + "</td>" +
-                "<td>" + Number(t.answered || 0) + " / " + (questions.length || 3) + " clues</td>" +
+                '<td style="text-align: right;"><button class="btn-delete-team" type="button" data-delete-team="' + escapeHtml(t.teamId) + '">Delete</button></td>' +
                 "</tr>"
               );
             })
@@ -879,39 +955,38 @@
         }
       }
 
+      if (questionsCountLabel) questionsCountLabel.textContent = String(questions.length);
+
       if (questionsList) {
-        if (!questionsBuilt || questionsList.children.length !== questions.length) {
-          questionsList.innerHTML = questions
-            .map(function (q, idx) {
-              const thumb = q.image
-                ? '<img class="admin-q-thumb" loading="lazy" src="' + escapeHtml(q.image) + '" alt="' + escapeHtml(q.title) + '" />'
-                : "";
-              return (
-                '<li class="rule-item admin-q-item">' +
-                '<span class="rule-num">' + String(idx + 1).padStart(2, "0") + "</span>" +
-                '<div class="admin-q-body">' +
-                thumb +
-                '<div class="rule-text">' +
-                "<strong>" + escapeHtml(q.title) + "</strong> &nbsp;" +
-                '<span class="admin-q-badge pill-wait" data-q-badge="' + idx + '"></span>' +
-                '<div class="answer-hint">Answer key: <code>' + escapeHtml(q.answer) + "</code> &bull; Unlock delay: <code>" + q.unlockAfterSeconds + "s</code></div>" +
-                "</div></div></li>"
-              );
-            })
-            .join("");
-          questionsBuilt = true;
-        }
-        questions.forEach(function (q, idx) {
-          const badgeEl = questionsList.querySelector('[data-q-badge="' + idx + '"]');
-          if (!badgeEl) return;
-          if (q.unlocked) {
-            badgeEl.className = "admin-q-badge pill-ok";
-            badgeEl.textContent = "Unlocked";
+        const sig = questions.map((q) => q.id + ":" + q.title + ":" + q.answer).join("|");
+        if (sig !== questionsSignature) {
+          questionsSignature = sig;
+          if (questions.length === 0) {
+            questionsList.innerHTML =
+              '<li class="rule-item"><div class="rule-text" style="font-style:italic;color:var(--ink-muted);">No questions stored yet. Add one above.</div></li>';
           } else {
-            badgeEl.className = "admin-q-badge pill-wait";
-            badgeEl.textContent = "Unlocks at +" + q.unlockAfterSeconds + "s (" + formatCountdown(q.remainingSeconds) + " left)";
+            questionsList.innerHTML = questions
+              .map(function (q, idx) {
+                const thumb = q.image
+                  ? '<img class="admin-q-thumb" loading="lazy" src="' + escapeHtml(q.image) + '" alt="' + escapeHtml(q.title) + '" />'
+                  : "";
+                return (
+                  '<li class="rule-item admin-q-item">' +
+                  '<span class="rule-num">' + String(idx + 1).padStart(2, "0") + "</span>" +
+                  '<div class="admin-q-row">' +
+                  '<div class="admin-q-body">' +
+                  thumb +
+                  '<div class="rule-text">' +
+                  "<strong>" + escapeHtml(q.title) + "</strong>" +
+                  '<div class="answer-hint">Answer key: <code>' + escapeHtml(q.answer) + "</code></div>" +
+                  "</div></div>" +
+                  '<button class="btn-delete-team" type="button" data-delete-question="' + Number(q.id) + '">Delete</button>' +
+                  "</div></li>"
+                );
+              })
+              .join("");
           }
-        });
+        }
       }
     }
 
@@ -1015,12 +1090,12 @@
       });
     }
 
-    if (stopBtn) {
-      stopBtn.addEventListener("click", async function () {
+    if (pauseBtn) {
+      pauseBtn.addEventListener("click", async function () {
         clearActionError();
-        stopBtn.disabled = true;
+        pauseBtn.disabled = true;
         try {
-          const resp = await adminApi("/api/admin/stop", "POST", adminKey);
+          const resp = await adminApi("/api/admin/pause", "POST", adminKey);
           const nextState = resp && resp.state ? resp.state : resp;
           if (nextState) writeLocalEventState(nextState);
           if (resp && resp.questions) {
@@ -1029,8 +1104,23 @@
             await refreshDashboard();
           }
         } catch (err) {
-          stopBtn.disabled = false;
-          showActionError(err.message || "Could not reset event.");
+          pauseBtn.disabled = false;
+          showActionError(err.message || "Could not pause/resume quiz.");
+        }
+      });
+    }
+
+    if (toggleLbVisBtn) {
+      toggleLbVisBtn.addEventListener("click", async function () {
+        clearActionError();
+        toggleLbVisBtn.disabled = true;
+        try {
+          const data = await adminApi("/api/admin/leaderboard-toggle", "POST", adminKey);
+          renderDashboard(data);
+        } catch (err) {
+          showActionError(err.message || "Could not update leaderboard visibility.");
+        } finally {
+          toggleLbVisBtn.disabled = false;
         }
       });
     }
@@ -1043,6 +1133,239 @@
           renderDashboard(data);
         } catch (err) {
           showActionError(err.message || "Could not clear sample data.");
+        }
+      });
+    }
+
+    if (universalPassForm) {
+      universalPassForm.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        setMiniAlert(universalPassMsg, "", "");
+        const nextPass = universalPassInput ? universalPassInput.value.trim() : "";
+        if (nextPass.length < 3) {
+          setMiniAlert(universalPassMsg, "error", "Password must be at least 3 characters.");
+          return;
+        }
+        try {
+          const data = await adminApi("/api/admin/team-password", "POST", adminKey, { password: nextPass });
+          universalPassInitialized = true;
+          renderDashboard(data);
+          setMiniAlert(universalPassMsg, "success", 'Saved! Teams now log in with "' + nextPass + '".');
+        } catch (err) {
+          setMiniAlert(universalPassMsg, "error", err.message || "Could not update password.");
+        }
+      });
+    }
+
+    if (addTeamForm) {
+      addTeamForm.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        setMiniAlert(addTeamMsg, "", "");
+        const name = newTeamName ? newTeamName.value.trim() : "";
+        const teamId = newTeamId ? newTeamId.value.trim() : "";
+        if (!name || !teamId) {
+          setMiniAlert(addTeamMsg, "error", "Enter both Team Name and Team ID.");
+          return;
+        }
+        try {
+          const data = await adminApi("/api/admin/team/add", "POST", adminKey, { name: name, teamId: teamId });
+          if (newTeamName) newTeamName.value = "";
+          if (newTeamId) newTeamId.value = "";
+          renderDashboard(data);
+          setMiniAlert(addTeamMsg, "success", "Added team " + name + " (" + teamId + ").");
+        } catch (err) {
+          setMiniAlert(addTeamMsg, "error", err.message || "Could not add team.");
+        }
+      });
+    }
+
+    if (teamsBody) {
+      teamsBody.addEventListener("click", async function (e) {
+        const btn = e.target.closest("[data-delete-team]");
+        if (!btn) return;
+        const tid = btn.getAttribute("data-delete-team");
+        if (!tid) return;
+        clearActionError();
+        btn.disabled = true;
+        try {
+          const data = await adminApi("/api/admin/team/delete", "POST", adminKey, { teamId: tid });
+          renderDashboard(data);
+        } catch (err) {
+          btn.disabled = false;
+          showActionError(err.message || "Could not delete team.");
+        }
+      });
+    }
+
+    function resetDropzone() {
+      pendingImageData = "";
+      if (newQuestionFile) newQuestionFile.value = "";
+      if (dropzonePreviewImg) dropzonePreviewImg.src = "";
+      if (dropzonePreview) dropzonePreview.hidden = true;
+      if (dropzonePrompt) dropzonePrompt.hidden = false;
+    }
+
+    function readAndCompressImage(file) {
+      return new Promise(function (resolve, reject) {
+        const reader = new FileReader();
+        reader.onerror = function () {
+          reject(new Error("Could not read selected image file."));
+        };
+        reader.onload = function () {
+          const dataUrl = String(reader.result || "");
+          // Keep small PNG/GIF/WebP as-is (preserves transparency & crispness for diagrams/GIFs)
+          if (file.size <= 350 * 1024 && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(dataUrl)) {
+            resolve(dataUrl);
+            return;
+          }
+          const img = new Image();
+          img.onerror = function () {
+            reject(new Error("Invalid image file."));
+          };
+          img.onload = function () {
+            const maxDim = 1280;
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (w > maxDim || h > maxDim) {
+              const scale = maxDim / Math.max(w, h);
+              w = Math.round(w * scale);
+              h = Math.round(h * scale);
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#14100c";
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL("image/jpeg", 0.84));
+          };
+          img.src = dataUrl;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleSelectedImageFile(file) {
+      setMiniAlert(addQuestionMsg, "", "");
+      if (!file) return;
+      if (!/^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.type)) {
+        setMiniAlert(addQuestionMsg, "error", "Please upload a PNG, JPG, WEBP, or GIF image.");
+        return;
+      }
+      if (file.size > 12 * 1024 * 1024) {
+        setMiniAlert(addQuestionMsg, "error", "Image is too large (max 12 MB).");
+        return;
+      }
+      try {
+        const compressed = await readAndCompressImage(file);
+        pendingImageData = compressed;
+        if (dropzonePreviewImg) dropzonePreviewImg.src = compressed;
+        if (dropzoneFileName) dropzoneFileName.textContent = file.name;
+        if (dropzoneFileSize) {
+          const kb = Math.max(1, Math.round((compressed.length * 0.75) / 1024));
+          dropzoneFileSize.textContent = kb + " KB ready to upload";
+        }
+        if (dropzonePrompt) dropzonePrompt.hidden = true;
+        if (dropzonePreview) dropzonePreview.hidden = false;
+      } catch (err) {
+        resetDropzone();
+        setMiniAlert(addQuestionMsg, "error", err.message || "Could not load image.");
+      }
+    }
+
+    if (questionDropzone && newQuestionFile) {
+      questionDropzone.addEventListener("click", function (e) {
+        if (e.target.closest("#dropzoneClearBtn")) return;
+        newQuestionFile.click();
+      });
+      questionDropzone.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          newQuestionFile.click();
+        }
+      });
+      newQuestionFile.addEventListener("change", function () {
+        const file = newQuestionFile.files && newQuestionFile.files[0];
+        if (file) handleSelectedImageFile(file);
+      });
+      ["dragenter", "dragover"].forEach(function (evName) {
+        questionDropzone.addEventListener(evName, function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          questionDropzone.classList.add("is-dragover");
+        });
+      });
+      ["dragleave", "drop"].forEach(function (evName) {
+        questionDropzone.addEventListener(evName, function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          questionDropzone.classList.remove("is-dragover");
+        });
+      });
+      questionDropzone.addEventListener("drop", function (e) {
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files[0]) handleSelectedImageFile(files[0]);
+      });
+    }
+
+    if (dropzoneClearBtn) {
+      dropzoneClearBtn.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        resetDropzone();
+        if (newQuestionFile) newQuestionFile.click();
+      });
+    }
+
+    if (addQuestionForm) {
+      addQuestionForm.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        setMiniAlert(addQuestionMsg, "", "");
+        const answer = newQuestionAnswer ? newQuestionAnswer.value.trim() : "";
+        const title = newQuestionTitle ? newQuestionTitle.value.trim() : "";
+        if (!pendingImageData) {
+          setMiniAlert(addQuestionMsg, "error", "Please drag & drop or upload a question image first.");
+          return;
+        }
+        if (!answer) {
+          setMiniAlert(addQuestionMsg, "error", "Enter the correct answer.");
+          return;
+        }
+        if (addQuestionBtn) addQuestionBtn.disabled = true;
+        try {
+          const data = await adminApi("/api/admin/question/add", "POST", adminKey, {
+            imageData: pendingImageData,
+            answer: answer,
+            title: title,
+          });
+          resetDropzone();
+          if (newQuestionAnswer) newQuestionAnswer.value = "";
+          if (newQuestionTitle) newQuestionTitle.value = "";
+          renderDashboard(data);
+          setMiniAlert(addQuestionMsg, "success", "Question uploaded! Total questions: " + data.stats.totalQuestions);
+        } catch (err) {
+          setMiniAlert(addQuestionMsg, "error", err.message || "Could not add question.");
+        } finally {
+          if (addQuestionBtn) addQuestionBtn.disabled = false;
+        }
+      });
+    }
+
+    if (questionsList) {
+      questionsList.addEventListener("click", async function (e) {
+        const btn = e.target.closest("[data-delete-question]");
+        if (!btn) return;
+        const qid = Number(btn.getAttribute("data-delete-question"));
+        if (!Number.isInteger(qid)) return;
+        clearActionError();
+        btn.disabled = true;
+        try {
+          const data = await adminApi("/api/admin/question/delete", "POST", adminKey, { id: qid });
+          renderDashboard(data);
+        } catch (err) {
+          btn.disabled = false;
+          showActionError(err.message || "Could not delete question.");
         }
       });
     }
@@ -1064,11 +1387,76 @@
     }
   }
 
+  /* ------------------------------------------------------------------------
+     Public Leaderboard Page (leaderboard.html) — Admin-Gated Visibility
+     ------------------------------------------------------------------------ */
+  function initLeaderboardPage() {
+    const hiddenView = document.getElementById("lbHiddenView");
+    const visibleView = document.getElementById("lbVisibleView");
+    const tbody = document.getElementById("publicLeaderboardBody");
+    if (!hiddenView || !visibleView || !tbody) return;
+
+    async function refreshPublicLeaderboard() {
+      try {
+        const res = await fetch("/api/leaderboard", { cache: "no-store" });
+        if (res.status === 403 || !res.ok) {
+          visibleView.hidden = true;
+          hiddenView.hidden = false;
+          return;
+        }
+        const data = await res.json();
+        if (!data || !data.visible) {
+          visibleView.hidden = true;
+          hiddenView.hidden = false;
+          return;
+        }
+        hiddenView.hidden = true;
+        visibleView.hidden = false;
+        const rows = data.leaderboard || [];
+        const totalQ = Number(data.totalQuestions || 0);
+        if (!rows.length) {
+          tbody.innerHTML =
+            '<tr><td colspan="6" class="table-empty">No teams registered yet.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = rows
+          .map(function (t, i) {
+            const rankClass = i === 0 ? "rank-gold" : i === 1 ? "rank-silver" : i === 2 ? "rank-bronze" : "";
+            const isDone = Boolean(t.completed && t.completionTimeSeconds !== null && t.completionTimeSeconds !== undefined);
+            const statusHtml = isDone
+              ? '<span class="pill-ok">' + (i === 0 ? "Winner" : "Completed") + "</span>"
+              : '<span class="pill-wait">In Progress</span>';
+            const timeHtml = isDone
+              ? '<span class="score-cell">' + formatDuration(t.completionTimeSeconds) + "</span>"
+              : '<span class="mono-cell" style="color:var(--ink-muted);">\u2014</span>';
+            return (
+              "<tr>" +
+              '<td><span class="rank-badge ' + rankClass + '">#' + (i + 1) + "</span></td>" +
+              "<td><strong>" + escapeHtml(t.name) + "</strong></td>" +
+              '<td class="mono-cell">' + escapeHtml(t.teamId) + "</td>" +
+              "<td>" + statusHtml + "</td>" +
+              "<td>" + timeHtml + "</td>" +
+              "<td>" + Number(t.score || 0) + " / " + totalQ + "</td>" +
+              "</tr>"
+            );
+          })
+          .join("");
+      } catch {
+        visibleView.hidden = true;
+        hiddenView.hidden = false;
+      }
+    }
+
+    refreshPublicLeaderboard();
+    setInterval(refreshPublicLeaderboard, 2000);
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initAtmosphere();
     initLoginPage();
     initRulesPage();
     initCasePage();
     initAdminPortal();
+    initLeaderboardPage();
   });
 })();
